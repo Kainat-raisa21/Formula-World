@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Formula World — see physics live in the real world</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#17242e;
+    --paper:rgba(255,253,247,.94);
+    --amber:#e8a23c;
+    --amber-deep:#c47f1b;
+    --teal:#1f6f6b;
+    --line:rgba(23,36,46,.14);
+    --shadow:0 18px 50px -18px rgba(10,25,40,.45);
+    --disp:"Bricolage Grotesque", system-ui, sans-serif;
+    --mono:"IBM Plex Mono", ui-monospace, monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden}
+  body{font-family:var(--disp);color:var(--ink);background:#0d1722}
+  canvas#world{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+
+  /* ---------- location badge ---------- */
+  #badge{
+    position:fixed;top:18px;left:18px;z-index:5;
+    background:var(--paper);border:1px solid var(--line);border-radius:14px;
+    padding:10px 16px 12px;box-shadow:var(--shadow);
+    max-width:min(330px,80vw);
+    transition:transform .5s cubic-bezier(.2,.9,.25,1.2), opacity .4s;
+  }
+  #badge .eyebrow{
+    font:600 10px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--amber-deep);display:flex;align-items:center;gap:6px;
+  }
+  #badge .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--amber);
+    box-shadow:0 0 0 3px rgba(232,162,60,.25);animation:pulse 2.2s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 3px rgba(232,162,60,.25)}50%{box-shadow:0 0 0 6px rgba(232,162,60,.08)}}
+  #badge h1{font-size:clamp(17px,2.4vw,21px);font-weight:700;letter-spacing:-.01em;margin-top:5px}
+  #badge .sub{font-size:12.5px;opacity:.62;margin-top:2px;font-weight:500}
+
+  /* ---------- floating back pill (scenes use in-canvas speech bubbles) ---------- */
+  #backBtn{
+    position:fixed;top:18px;right:18px;z-index:5;display:none;border:1px solid var(--line);
+    background:var(--paper);border-radius:99px;padding:10px 16px;box-shadow:var(--shadow);
+    cursor:pointer;font:700 13px var(--disp);color:var(--ink);letter-spacing:.01em;
+    transition:transform .15s, background .2s;
+  }
+  #backBtn.show{display:block}
+  #backBtn:hover{transform:translateY(-1px);background:#fff}
+  #backBtn:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+
+  /* ---------- input bar ---------- */
+  #bar{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;
+    width:min(620px,calc(100vw - 32px));
+  }
+  #hint{
+    text-align:center;font:500 12.5px/1.4 var(--disp);color:#fff;
+    text-shadow:0 1px 8px rgba(0,0,0,.45);margin-bottom:10px;opacity:.95;
+  }
+  #hint .chip{
+    display:inline-block;margin:3px 3px 0;padding:5px 11px;border-radius:99px;cursor:pointer;
+    background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+    backdrop-filter:blur(6px);font:500 12px var(--mono);color:#fff;
+    transition:background .2s, transform .15s;
+  }
+  #hint .chip:hover{background:rgba(255,255,255,.3);transform:translateY(-1px)}
+  .pill{
+    display:flex;gap:8px;background:var(--paper);border:1px solid var(--line);
+    border-radius:99px;padding:7px 7px 7px 20px;box-shadow:var(--shadow);align-items:center;
+  }
+  .pill.shake{animation:shake .45s}
+  @keyframes shake{0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+  .pill input{
+    flex:1;border:none;outline:none;background:transparent;min-width:0;
+    font:500 15px var(--disp);color:var(--ink);
+  }
+  .pill input::placeholder{color:rgba(23,36,46,.4)}
+  .pill button{
+    border:none;cursor:pointer;border-radius:99px;padding:11px 20px;
+    background:var(--amber);color:#3a2604;font:700 13.5px var(--disp);letter-spacing:.01em;
+    transition:background .2s, transform .15s;white-space:nowrap;
+  }
+  .pill button:hover{background:#f4b557;transform:translateY(-1px)}
+  .pill button:disabled{opacity:.6;cursor:wait}
+  .pill button:focus-visible, .pill input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+  #msg{
+    text-align:center;margin-top:9px;font:500 12.5px var(--disp);color:#fff;
+    text-shadow:0 1px 8px rgba(0,0,0,.5);min-height:18px;
+  }
+
+  /* ---------- travel flash ---------- */
+  #flash{
+    position:fixed;inset:0;z-index:20;background:#fffdf6;display:flex;
+    align-items:center;justify-content:center;flex-direction:column;gap:10px;
+    opacity:0;pointer-events:none;transition:opacity .35s;
+  }
+  #flash.on{opacity:1;pointer-events:auto}
+  #flash .fe{font:600 11px/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--amber-deep)}
+  #flash .fp{font:700 clamp(26px,5vw,44px)/1.1 var(--disp);letter-spacing:-.02em;color:var(--ink);text-align:center;padding:0 20px}
+  #flash .fl{width:54px;height:3px;border-radius:3px;background:var(--amber);overflow:hidden;position:relative}
+  #flash .fl::after{content:"";position:absolute;inset:0;background:var(--ink);transform:translateX(-100%);animation:load .9s ease-in-out infinite}
+  @keyframes load{to{transform:translateX(100%)}}
+
+  @media (max-width:760px){
+    #badge{padding:8px 12px 10px}
+    #badge .sub{display:none}
+    #hint .chip:nth-child(n+5){display:none}
+  }
+  @media (prefers-reduced-motion: reduce){
+    #badge,#backBtn,#flash,.pill button{transition:none}
+    #badge .eyebrow .dot{animation:none}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="world"></canvas>
+
+<div id="badge" role="status">
+  <div class="eyebrow"><span class="dot"></span><span id="bEye">You are in</span></div>
+  <h1 id="bPlace">Maple &amp; 5th, Downtown</h1>
+  <div class="sub" id="bSub">An ordinary afternoon. Every formula you know is hiding in plain sight.</div>
+</div>
+
+<button id="backBtn">← Back to the city</button>
+
+<div id="bar">
+  <div id="hint">
+    Type any formula or theory and the world takes you to it —
+    <span class="chip" data-f="v = u + at">v = u + at</span>
+    <span class="chip" data-f="T = 2π√(L/g)">T = 2π√(L/g)</span>
+    <span class="chip" data-f="F = G m₁m₂ / r²">F = Gm₁m₂/r²</span>
+    <span class="chip" data-f="v = fλ">v = fλ</span>
+    <span class="chip" data-f="E = mc²">E = mc²</span>
+    <span class="chip" data-f="Archimedes' principle">Archimedes</span>
+    <span class="chip" data-f="p = mv">p = mv</span>
+    <span class="chip" data-f="a² + b² = c²">a²+b²=c²</span>
+  </div>
+  <div class="pill" id="pill">
+    <input id="inp" type="text" autocomplete="off" spellcheck="false"
+      placeholder="Enter a formula… e.g. a = (v − u)/t, F = ma, V = IR" aria-label="Enter a formula or theory">
+    <button type="button" id="go">Show me</button>
+  </div>
+  <div id="msg"></div>
+</div>
+
+<div id="flash" aria-hidden="true">
+  <div class="fe" id="fEye">Traveling to</div>
+  <div class="fp" id="fPlace"></div>
+  <div class="fl"></div>
+</div>
+
+<script>
+/* =====================================================================
+   FORMULA WORLD — a living canvas where physics happens in real life
+   ===================================================================== */
+const cv = document.getElementById('world');
+const g  = cv.getContext('2d');
+let W=0, H=0, DPR=1;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function resize(){
+  DPR = Math.min(devicePixelRatio||1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR;
+  g.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- tiny helpers ---------- */
+const TAU = Math.PI*2;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function rr(x,y,w,h,r){ // rounded rect path
+  r=Math.min(r,w/2,h/2);
+  g.beginPath();
+  g.moveTo(x+r,y);
+  g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r);
+  g.arcTo(x,y+h,x,y,r);     g.arcTo(x,y,x+w,y,r);
+  g.closePath();
+}
+function skyGrad(top,bottom){
+  const gr=g.createLinearGradient(0,0,0,H);
+  gr.addColorStop(0,top); gr.addColorStop(1,bottom);
+  g.fillStyle=gr; g.fillRect(0,0,W,H);
+}
+function sunDisc(x,y,r,c1,c2){
+  const gr=g.createRadialGradient(x,y,r*0.2,x,y,r*2.6);
+  gr.addColorStop(0,c2); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.beginPath(); g.arc(x,y,r*2.6,0,TAU); g.fill();
+  g.fillStyle=c1; g.beginPath(); g.arc(x,y,r,0,TAU); g.fill();
+}
+function cloud(x,y,s,alpha){
+  g.fillStyle=`rgba(255,255,255,${alpha})`;
+  g.beginPath();
+  g.arc(x,y,18*s,0,TAU); g.arc(x+22*s,y-9*s,15*s,0,TAU);
+  g.arc(x+45*s,y,17*s,0,TAU); g.arc(x+24*s,y+7*s,16*s,0,TAU);
+  g.fill();
+}
+let starSeed=[];
+function stars(n, tw){
+  if(starSeed.length!==n){ starSeed=[]; for(let i=0;i<n;i++) starSeed.push([Math.random(),Math.random()*0.8,Math.random()*TAU,rnd(0.7,1.7)]); }
+  for(const [sx,sy,ph,sz] of starSeed){
+    const a = 0.45 + 0.5*Math.sin(tw*1.6+ph);
+    g.fillStyle=`rgba(255,255,255,${a})`;
+    g.fillRect(sx*W, sy*H, sz, sz);
+  }
+}
+/* simple stick person; phase animates limbs while walking */
+function person(x,y,h,phase,color,walking=true,facing=1){
+  const hw=h*0.16, headR=h*0.16;
+  g.strokeStyle=color; g.fillStyle=color; g.lineWidth=Math.max(2,h*0.085); g.lineCap='round';
+  const hipY=y-h*0.42, shY=y-h*0.78, headY=y-h*0.9;
+  const sw = walking ? Math.sin(phase) : 0;
+  // legs
+  g.beginPath();
+  g.moveTo(x,hipY); g.lineTo(x+facing*sw*hw*1.6, y);
+  g.moveTo(x,hipY); g.lineTo(x-facing*sw*hw*1.6, y);
+  // torso
+  g.moveTo(x,hipY); g.lineTo(x,shY);
+  // arms
+  g.moveTo(x,shY); g.lineTo(x-facing*sw*hw*1.4, shY+h*0.22);
+  g.moveTo(x,shY); g.lineTo(x+facing*sw*hw*1.4, shY+h*0.22);
+  g.stroke();
+  g.beginPath(); g.arc(x,headY,headR,0,TAU); g.fill();
+}
+function car(x,y,w,color,wheelSpin,braking=false,facing=1){
+  const h=w*0.34;
+  g.save(); g.translate(x,y); g.scale(facing,1);
+  // shadow
+  g.fillStyle='rgba(0,0,0,.18)'; g.beginPath();
+  g.ellipse(0,2,w*0.55,5,0,0,TAU); g.fill();
+  // body
+  g.fillStyle=color;
+  rr(-w/2,-h,w,h*0.72,7); g.fill();
+  rr(-w*0.22,-h*1.55,w*0.5,h*0.75,7); g.fill();
+  // window
+  g.fillStyle='rgba(220,240,255,.9)';
+  rr(-w*0.16,-h*1.45,w*0.36,h*0.5,4); g.fill();
+  // lights
+  g.fillStyle='#ffe9a8'; rr(w*0.42,-h*0.85,w*0.07,h*0.2,2); g.fill();
+  g.fillStyle= braking ? '#ff3b30' : '#8c1d18';
+  rr(-w/2,-h*0.85,w*0.06,h*0.2,2); g.fill();
+  if(braking){ g.fillStyle='rgba(255,59,48,.35)'; g.beginPath(); g.arc(-w/2,-h*0.74,w*0.12,0,TAU); g.fill(); }
+  // wheels
+  for(const wx of [-w*0.3, w*0.3]){
+    g.fillStyle='#1c2430'; g.beginPath(); g.arc(wx,0,w*0.115,0,TAU); g.fill();
+    g.fillStyle='#aab4c2'; g.beginPath(); g.arc(wx,0,w*0.055,0,TAU); g.fill();
+    g.strokeStyle='#1c2430'; g.lineWidth=2;
+    g.beginPath();
+    g.moveTo(wx,0); g.lineTo(wx+Math.cos(wheelSpin)*w*0.1, Math.sin(wheelSpin)*w*0.1);
+    g.stroke();
+  }
+  g.restore();
+}
+function tree(x,y,s,leaf='#4e8a4e'){
+  g.fillStyle='#7a5236'; rr(x-4*s,y-34*s,8*s,34*s,3); g.fill();
+  g.fillStyle=leaf;
+  g.beginPath();
+  g.arc(x,y-46*s,18*s,0,TAU); g.arc(x-14*s,y-36*s,13*s,0,TAU); g.arc(x+14*s,y-36*s,13*s,0,TAU);
+  g.fill();
+}
+function arrow(x1,y1,x2,y2,color,width=3,label=''){
+  const a=Math.atan2(y2-y1,x2-x1), hl=9+width;
+  g.strokeStyle=color; g.fillStyle=color; g.lineWidth=width; g.lineCap='round';
+  g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke();
+  g.beginPath();
+  g.moveTo(x2,y2);
+  g.lineTo(x2-hl*Math.cos(a-0.45), y2-hl*Math.sin(a-0.45));
+  g.lineTo(x2-hl*Math.cos(a+0.45), y2-hl*Math.sin(a+0.45));
+  g.closePath(); g.fill();
+  if(label){
+    g.font='600 13px "IBM Plex Mono"'; g.textAlign='center';
+    g.fillText(label,(x1+x2)/2,(y1+y2)/2-10);
+  }
+}
+function label(text,x,y,dark=true,size=12){
+  g.font=`600 ${size}px "IBM Plex Mono"`; g.textAlign='center';
+  const w=g.measureText(text).width+14;
+  g.fillStyle= dark?'rgba(23,36,46,.82)':'rgba(255,253,247,.92)';
+  rr(x-w/2,y-size-6,w,size+12,7); g.fill();
+  g.fillStyle= dark?'#fffdf6':'#17242e';
+  g.fillText(text,x,y-2);
+}
+const fmt=(n,d=1)=>Number(n).toFixed(d);
+
+/* =====================================================================
+   SCENES
+   ===================================================================== */
+const SC = {};            // scene registry
+let scene=null, sceneT=0; // active scene + its local clock
+
+/* ---------- shared ambient: clouds & birds ---------- */
+function driftClouds(t,n,yMax,alpha){
+  const sp = reduceMotion?0:1;
+  for(let i=0;i<n;i++){
+    const x=((i*173+ t*12*sp*(0.6+i*0.13)) % (W+220))-110;
+    cloud(x, 40+ (i*67)%yMax, 0.8+(i%3)*0.35, alpha);
+  }
+}
+function birds(t,n=3){
+  if(reduceMotion) return;
+  g.strokeStyle='rgba(23,36,46,.7)'; g.lineWidth=2; g.lineCap='round';
+  for(let i=0;i<n;i++){
+    const x=((t*34*(0.8+i*0.2)+i*340)%(W+160))-80;
+    const y=70+i*46+Math.sin(t*2+i)*8, f=Math.sin(t*9+i*2)*5;
+    g.beginPath();
+    g.moveTo(x-9,y-f); g.quadraticCurveTo(x-3,y+3,x,y);
+    g.quadraticCurveTo(x+3,y+3,x+9,y-f); g.stroke();
+  }
+}
+
+/* ==================== HOME: NEW YORK AT DUSK (waterfront) ==================== */
+const hash=i=>{const s=Math.sin(i*127.1+311.7)*43758.5453; return s-Math.floor(s);};
+function qy(u,y0,y1,y2){const v=1-u; return v*v*y0+2*v*u*y1+u*u*y2;}
+function pixCloud(x,y,s,c1,c2){
+  g.fillStyle=c1;
+  const B=[[0,0,7,2],[2,-2,6,2],[5,-3,5,2],[-3,1,5,2],[8,0,5,2],[3,1,8,2],[11,-1,4,2]];
+  for(const [bx,by,bw,bh] of B) g.fillRect(x+bx*s,y+by*s,bw*s,bh*s);
+  g.fillStyle=c2;
+  g.fillRect(x+1*s,y-1*s,4*s,1*s); g.fillRect(x+6*s,y-4*s,3*s,1*s); g.fillRect(x+10*s,y-2*s,3*s,1*s);
+}
+SC.city = {
+  place:'East River waterfront, NYC',
+  sub:'Dusk over Manhattan. Every formula you know is glowing in those windows.',
+  home:true,
+  init(){
+    this.dots=[]; for(let i=0;i<26;i++) this.dots.push({o:Math.random(),lane:i%2,sp:rnd(0.5,1)});
+    this.bdots=[]; for(let i=0;i<8;i++) this.bdots.push({o:Math.random(),lane:i%2,sp:rnd(0.5,1)});
+    this.ferryX=-0.12;
+  },
+  draw(t,dt){
+    const waterY=H*0.62, bushY=H*0.93;
+    /* ---- sunset sky ---- */
+    const sk=g.createLinearGradient(0,0,0,waterY);
+    sk.addColorStop(0,'#3c5478'); sk.addColorStop(0.30,'#655a85');
+    sk.addColorStop(0.50,'#a96a78'); sk.addColorStop(0.70,'#e08a72'); sk.addColorStop(1,'#f6b88c');
+    g.fillStyle=sk; g.fillRect(0,0,W,waterY);
+    stars(70,t*0.6);
+    /* dark dusk clouds, blocky like the reference */
+    const drift=reduceMotion?0:t*6;
+    pixCloud((((drift+W*0.10)%(W+380))+W+380)%(W+380)-190, H*0.06, 7,'#283356','#3f5183');
+    pixCloud((((drift*0.7+W*0.55)%(W+380))+W+380)%(W+380)-190, H*0.15, 6,'#2e3a60','#475a8c');
+    pixCloud((((drift*0.5+W*0.85)%(W+380))+W+380)%(W+380)-190, H*0.24, 5,'#43406e','#6b5588');
+    pixCloud((((drift*0.8+W*0.35)%(W+380))+W+380)%(W+380)-190, H*0.33, 4,'#5a4a72','#8a5f7e');
+    /* ---- the setting sun (behind the towers) ---- */
+    const sx=W*0.58, sy=waterY-H*0.26, sr=H*0.13;
+    const gl=g.createRadialGradient(sx,sy,sr*0.3,sx,sy,sr*3);
+    gl.addColorStop(0,'rgba(255,196,140,.55)'); gl.addColorStop(1,'rgba(255,160,120,0)');
+    g.fillStyle=gl; g.beginPath(); g.arc(sx,sy,sr*3,0,TAU); g.fill();
+    g.fillStyle='#f7e6ae'; g.beginPath(); g.arc(sx,sy,sr,0,TAU); g.fill();
+    g.fillStyle='rgba(242,178,137,.55)';
+    g.fillRect(sx-sr,sy+sr*0.35,sr*2,3); g.fillRect(sx-sr*0.85,sy+sr*0.62,sr*1.7,2);
+    /* ---- far skyline (lighter silhouettes) ---- */
+    const colsA=Math.ceil(W/54);
+    for(let i=0;i<colsA;i++){
+      const bh=H*(0.13+hash(i*3+1)*0.17), bx=i*54;
+      g.fillStyle='#3e4470'; g.fillRect(bx,waterY-bh,50,bh);
+      g.fillStyle='rgba(196,206,240,.45)';
+      for(let r2=0;r2<Math.floor(bh/17);r2++)for(let c2=0;c2<4;c2++)
+        if(hash(i*97+r2*13+c2*7)>0.74) g.fillRect(bx+6+c2*11, waterY-bh+7+r2*17, 3,4);
+    }
+    /* ---- near skyline: dense dark towers, warm windows ---- */
+    const colsB=Math.ceil(W/72)+1;
+    for(let i=0;i<colsB;i++){
+      const seed=i*7+3, bw=56+hash(seed)*24, bh=H*(0.11+hash(seed+1)*0.24), bx=i*72-8+hash(seed+2)*10;
+      g.fillStyle= i%2? '#23264a':'#1d2040';
+      g.fillRect(bx,waterY-bh,bw,bh);
+      if(hash(seed+3)>0.6) g.fillRect(bx+bw*0.32,waterY-bh-9,bw*0.2,9);
+      const rows=Math.floor((bh-12)/13), cls=Math.floor((bw-10)/12);
+      for(let r2=0;r2<rows;r2++)for(let c2=0;c2<cls;c2++){
+        const hsh=hash(seed*131+r2*17+c2*5);
+        if(hsh>0.45){
+          let a=0.9;
+          if(hsh>0.94) a=0.25+0.65*Math.abs(Math.sin(t*2+seed+r2+c2));
+          g.fillStyle= hsh>0.8? 'rgba(255,176,97,'+a.toFixed(2)+')':'rgba(255,217,138,'+a.toFixed(2)+')';
+          g.fillRect(bx+6+c2*12, waterY-bh+8+r2*13, 4,5);
+        }
+      }
+    }
+    /* ---- Empire State Building, red crown, blinking beacon ---- */
+    const ex=W*0.42, eb=waterY;
+    g.fillStyle='#191c38';
+    g.fillRect(ex-46,eb-H*0.28,92,H*0.28);
+    g.fillRect(ex-32,eb-H*0.35,64,H*0.08);
+    g.fillRect(ex-18,eb-H*0.41,36,H*0.07);
+    g.fillRect(ex-9,eb-H*0.45,18,H*0.045);
+    g.fillStyle='rgba(255,217,138,.85)';
+    for(let r2=0;r2<10;r2++)for(let c2=0;c2<6;c2++)
+      if(hash(900+r2*11+c2*3)>0.38) g.fillRect(ex-38+c2*13, eb-H*0.27+r2*H*0.023, 4,5);
+    const rg=g.createRadialGradient(ex,eb-H*0.42,2,ex,eb-H*0.42,60);
+    rg.addColorStop(0,'rgba(255,90,78,.5)'); rg.addColorStop(1,'rgba(255,90,78,0)');
+    g.fillStyle=rg; g.beginPath(); g.arc(ex,eb-H*0.42,60,0,TAU); g.fill();
+    g.fillStyle='#ff5a4e';
+    for(let r2=0;r2<3;r2++)for(let c2=0;c2<4;c2++) g.fillRect(ex-14+c2*8, eb-H*0.443+r2*8, 4,5);
+    g.strokeStyle='#10122a'; g.lineWidth=4;
+    g.beginPath(); g.moveTo(ex,eb-H*0.452); g.lineTo(ex,eb-H*0.505); g.stroke();
+    if(reduceMotion||Math.sin(t*3)>0){ g.fillStyle='#ff5a4e'; g.beginPath(); g.arc(ex,eb-H*0.505,3.5,0,TAU); g.fill(); }
+    /* ---- Chrysler-style crown ---- */
+    const kx=W*0.65;
+    g.fillStyle='#1d2040'; g.fillRect(kx-22,waterY-H*0.25,44,H*0.25);
+    for(let i2=0;i2<4;i2++){
+      const s2=1-i2*0.2, ky=waterY-H*0.25-i2*12;
+      g.fillStyle= i2%2? '#2a2e55':'#3a3f6e';
+      g.beginPath(); g.moveTo(kx-22*s2,ky); g.quadraticCurveTo(kx,ky-16,kx+22*s2,ky); g.closePath(); g.fill();
+    }
+    g.fillStyle='rgba(255,217,138,.9)';
+    for(let r2=0;r2<7;r2++)for(let c2=0;c2<3;c2++)
+      if(hash(700+r2*7+c2)>0.35) g.fillRect(kx-14+c2*11, waterY-H*0.23+r2*H*0.026, 4,5);
+    g.strokeStyle='#10122a'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(kx,waterY-H*0.25-42); g.lineTo(kx,waterY-H*0.25-70); g.stroke();
+    /* ---- Brooklyn Bridge: red cables, hangers, deck traffic ---- */
+    const txx=W*0.885, tTop=waterY-H*0.235, deckY=waterY-16, dx0=W*0.74;
+    g.strokeStyle='#c4566b'; g.lineWidth=3;
+    g.beginPath();
+    for(let u=0;u<=1.001;u+=0.05){ const X=lerp(dx0,txx,u), Y=qy(u,deckY-4,deckY-26,tTop); u===0?g.moveTo(X,Y):g.lineTo(X,Y); }
+    for(let u=0;u<=1.001;u+=0.05){ const X=lerp(txx,W+12,u), Y=qy(u,tTop,deckY-30,deckY-44); g.lineTo(X,Y); }
+    g.stroke();
+    g.lineWidth=1.5;
+    for(let i2=1;i2<10;i2++){
+      const u=i2/10, X=lerp(dx0,txx,u), Y=qy(u,deckY-4,deckY-26,tTop);
+      g.beginPath(); g.moveTo(X,Y); g.lineTo(X,deckY); g.stroke();
+    }
+    for(let i2=1;i2<7;i2++){
+      const u=i2/7, X=lerp(txx,W+12,u), Y=qy(u,tTop,deckY-30,deckY-44);
+      g.beginPath(); g.moveTo(X,Y); g.lineTo(X,deckY); g.stroke();
+    }
+    g.fillStyle='#161936';
+    g.fillRect(txx-13,tTop,9,deckY-tTop+10); g.fillRect(txx+4,tTop,9,deckY-tTop+10);
+    g.fillRect(txx-13,tTop+8,26,5); g.fillRect(txx-13,tTop+(deckY-tTop)*0.5,26,5);
+    g.fillStyle='#1a1d3a'; g.fillRect(dx0,deckY,W-dx0+12,6);
+    g.fillStyle='#ffd98a';
+    for(let X=dx0+8;X<W;X+=26) g.fillRect(X,deckY-2,2,2);
+    for(const d of this.bdots){
+      d.o=(d.o+(reduceMotion?0:dt*0.05*d.sp*(d.lane?1:-1)))%1; if(d.o<0)d.o+=1;
+      g.fillStyle=d.lane?'#fff3c4':'#ff7a6c';
+      g.fillRect(dx0+d.o*(W-dx0),deckY+(d.lane?1:3),3,2);
+    }
+    /* ---- waterfront highway with flowing traffic ---- */
+    g.fillStyle='#141731'; g.fillRect(0,waterY-12,dx0+10,12);
+    g.fillStyle='#ffd98a';
+    for(let X=10;X<dx0;X+=24) g.fillRect(X,waterY-11,2,2);
+    for(const d of this.dots){
+      d.o=(d.o+(reduceMotion?0:dt*0.035*d.sp*(d.lane?1:-1)))%1; if(d.o<0)d.o+=1;
+      g.fillStyle=d.lane?'#fff3c4':'#ff7a6c';
+      g.fillRect(d.o*dx0,waterY-(d.lane?7:4),3,2);
+    }
+    /* ---- the East River: sun column + shimmer + window reflections ---- */
+    const rv=g.createLinearGradient(0,waterY,0,H);
+    rv.addColorStop(0,'#2b3463'); rv.addColorStop(1,'#1b2148');
+    g.fillStyle=rv; g.fillRect(0,waterY,W,H-waterY);
+    for(let r2=0;r2<16;r2++){
+      const ry=waterY+8+r2*((bushY-waterY)/16);
+      const wob=reduceMotion?0:Math.sin(t*1.5+r2)*6;
+      const ww=sr*1.7*(1-r2/24);
+      g.fillStyle='rgba(247,206,140,'+Math.max(0.04,0.30-r2*0.016).toFixed(2)+')';
+      g.fillRect(sx-ww/2+wob,ry,ww,3);
+    }
+    for(let r2=0;r2<14;r2++){
+      const ry=waterY+10+r2*((bushY-waterY-10)/14);
+      for(let i2=0;i2<10;i2++){
+        const o=hash(r2*31+i2*7);
+        const X=(((o*W)+(reduceMotion?0:t*9*(0.4+o)))%W+W)%W;
+        g.fillStyle='rgba(160,180,230,'+(0.08+o*0.12).toFixed(2)+')';
+        g.fillRect(X,ry,12+o*20,2);
+      }
+    }
+    for(let i2=0;i2<42;i2++){
+      const X=hash(i2*13)*W;
+      g.fillStyle='rgba(255,190,120,'+(0.10+hash(i2)*0.12).toFixed(2)+')';
+      g.fillRect(X,waterY+3+hash(i2*3)*22,3,8+hash(i2*5)*14);
+    }
+    /* ---- ferry crossing ---- */
+    this.ferryX += reduceMotion?0:dt*0.02;
+    if(this.ferryX>1.15) this.ferryX=-0.15;
+    const fx2=this.ferryX*W, fy2=waterY+(bushY-waterY)*0.42;
+    g.fillStyle='rgba(20,24,46,.55)'; g.fillRect(fx2-30,fy2+12,60,4);
+    g.fillStyle='#11142e';
+    g.beginPath(); g.moveTo(fx2-34,fy2); g.lineTo(fx2+34,fy2); g.lineTo(fx2+25,fy2+10); g.lineTo(fx2-25,fy2+10); g.closePath(); g.fill();
+    g.fillRect(fx2-18,fy2-12,36,12);
+    g.fillStyle='#ffd98a';
+    for(let i2=0;i2<4;i2++) g.fillRect(fx2-14+i2*9,fy2-9,4,4);
+    /* ---- foreground bushes ---- */
+    g.fillStyle='#13162e';
+    g.beginPath(); g.moveTo(0,H);
+    for(let X=0;X<=W+26;X+=26) g.lineTo(X, bushY-hash(X*0.37)*26-Math.sin(X*0.02)*5);
+    g.lineTo(W,H); g.closePath(); g.fill();
+    g.fillStyle='#0e1126';
+    for(let X=14;X<W;X+=52){ g.beginPath(); g.arc(X,H,26+hash(X)*14,Math.PI,0); g.fill(); }
+    /* ---- headline ---- */
+    g.save();
+    g.shadowColor='rgba(15,10,40,.65)'; g.shadowBlur=14;
+    g.font='700 '+clamp(W*0.034,20,40)+'px "Bricolage Grotesque"';
+    g.textAlign='center'; g.fillStyle='#ffe9c4';
+    g.fillText('New York runs on formulas.', W/2, H*0.115);
+    g.font='500 '+clamp(W*0.016,13,17)+'px "Bricolage Grotesque"';
+    g.fillStyle='rgba(255,233,196,.85)';
+    g.fillText('Type one below — and the city will show you.', W/2, H*0.115+30);
+    g.restore();
+  },
+  values(){return []}
+};
+
+/* ============================ BRAKING CAR ============================ */
+SC.brake = {
+  place:'A Manhattan avenue — red light ahead', sub:'Deceleration in the wild',
+  formula:'a = (v − u) / t',
+  story:'A driver doing 20 m/s spots a red light 50 m ahead. To stop exactly at the line, the brakes must remove all that speed in time — a steady deceleration of u²⁄2s = 4 m/s².',
+  init(){ this.reset(); },
+  reset(){ this.u=20; this.d=50; this.a=this.u*this.u/(2*this.d); // 4 m/s²
+    this.phase=0; this.pt=0; this.v=this.u; this.x=0; this.skid=[]; },
+  draw(t,dt){
+    skyGrad('#a8d8f0','#eef7fb');
+    sunDisc(W*0.15,H*0.14,30,'#ffd667','rgba(255,225,150,.45)');
+    driftClouds(t,3,100,0.8);
+    const road=H*0.72, scale=W/95;            // ~95 m visible
+    const startX=W*0.06, lightM=8+this.d+12;  // car starts at 8 m mark
+    // backdrop buildings
+    g.fillStyle='#9db8c9';
+    for(let i=0;i<Math.ceil(W/90);i++){g.fillRect(i*90, road-180-((i*61)%70),78,200);}
+    g.fillStyle='#cfd6d2'; g.fillRect(0,road-20,W,20);
+    g.fillStyle='#3a4350'; g.fillRect(0,road,W,H-road);
+    g.strokeStyle='#f3e9c9'; g.lineWidth=4; g.setLineDash([24,20]);
+    g.beginPath(); g.moveTo(0,road+46); g.lineTo(W,road+46); g.stroke(); g.setLineDash([]);
+    // distance ticks every 10 m
+    g.fillStyle='rgba(255,255,255,.55)'; g.font='500 10px "IBM Plex Mono"'; g.textAlign='center';
+    for(let m=0;m<=90;m+=10){ const tx=startX+(m-8)*scale + 8*scale; g.fillRect(tx,road,2,8); g.fillText(m+' m',tx,road+20); }
+    // stop line + traffic light
+    const stopX = startX + (8+this.d)*scale; // car cruises 8 m, then brakes over d metres
+    g.fillStyle='#fffdf6'; g.fillRect(stopX,road,6,40);
+    const polX=stopX+34;
+    g.strokeStyle='#2e3a46'; g.lineWidth=6;
+    g.beginPath(); g.moveTo(polX,road); g.lineTo(polX,road-130); g.stroke();
+    rr(polX-13,road-178,26,52,7); g.fillStyle='#222b35'; g.fill();
+    const red = this.phase<3;
+    g.fillStyle= red? '#ff3b30':'#3a4a3a'; g.beginPath(); g.arc(polX,road-164,7,0,TAU); g.fill();
+    g.fillStyle= red? '#4a3a2a':'#3a4a3a'; g.beginPath(); g.arc(polX,road-149,7,0,TAU); g.fill();
+    g.fillStyle= red? '#2a3a2a':'#33d164'; g.beginPath(); g.arc(polX,road-134,7,0,TAU); g.fill();
+
+    // physics
+    const D=reduceMotion?0:dt;
+    this.pt+=D;
+    if(this.phase===0){ this.x+=this.v*D; if(this.x>=8){this.phase=1;this.pt=0;} }       // cruise 8 m
+    else if(this.phase===1){                                                              // braking
+      this.v=Math.max(0,this.v-this.a*D); this.x+=this.v*D;
+      if(this.pt>0.05){this.skid.push(this.x);this.pt=0;}
+      if(this.v<=0){this.phase=2;this.pt=0;}
+    }
+    else if(this.phase===2){ if(this.pt>2.2){this.phase=3;this.pt=0;} }                   // pause at line
+    else { if(this.pt>1.6) this.reset(); }                                                // green, reset
+
+    const carX = startX + (this.x-8)*scale + 8*scale; // align: x=8 means braking begins at 8 m tick... actually x measured in m along ticks
+    // skid marks
+    g.strokeStyle='rgba(20,24,30,.55)'; g.lineWidth=4;
+    for(const s of this.skid){ const sx=startX+(s-8)*scale+8*scale; g.beginPath(); g.moveTo(sx-12,road+42); g.lineTo(sx+2,road+42); g.stroke(); }
+    car(carX, road+44, 100, '#c84b4b', this.x*1.4, this.phase===1, 1);
+    this._anchor=[carX, road-50];
+    // driver thought bubble
+    if(this.phase===1){
+      label('BRAKE!  a = −'+fmt(this.a,1)+' m/s²', carX, road-40);
+      arrow(carX+10,road-14,carX-58,road-14,'#c47f1b',4);
+    } else if(this.phase===0){
+      label('cruising at u = '+fmt(this.u,0)+' m/s', carX, road-40);
+    } else if(this.phase===2){
+      label('stopped right at the line ✓', carX, road-40);
+    }
+    // pedestrian waiting at crossing
+    person(stopX+60, road, 42, 0, '#2f4d6e', false, -1);
+    birds(t,2);
+    this._live={v:this.v, x:Math.min(this.x,this.d+8)-8, t:this.phase===1?this.pt:(this.phase>1? this.u/this.a:0)};
+  },
+  values(){
+    const L=this._live||{v:0,x:0,t:0};
+    return [['speed v', fmt(L.v,1)+' m/s'],
+            ['deceleration', '−'+fmt(this.a,1)+' m/s²'],
+            ['distance s', fmt(clamp(L.x,0,this.d),1)+' / '+this.d+' m'],
+            ['braking time', fmt(this.u/this.a,1)+' s']];
+  }
+};
+
+/* ============================ F = ma — THE DOCKS ============================ */
+SC.force = {
+  place:'Harbor docks — crate shift', sub:"Newton's second law on shift",
+  formula:'F = m · a',
+  story:'A dock worker pushes a 50 kg crate with a steady 200 N. The crate doesn\'t jump to speed — it accelerates, gaining exactly F⁄m = 4 m/s of speed every second.',
+  init(){ this.reset(); },
+  reset(){ this.m=50; this.F=200; this.a=this.F/this.m; this.v=0; this.x=0; this.pt=0; this.phase=0; },
+  draw(t,dt){
+    skyGrad('#a5cfe3','#e8f3f7');
+    driftClouds(t,3,90,0.8); sunDisc(W*0.86,H*0.12,28,'#ffd667','rgba(255,225,150,.4)');
+    const dock=H*0.7, scale=W/40;
+    // sea behind dock
+    g.fillStyle='#5d96b5'; g.fillRect(0,dock-60,W,60);
+    for(let i=0;i<14;i++){g.strokeStyle='rgba(255,255,255,.3)';g.lineWidth=2;
+      const wx=(i*97+t*20)%W; g.beginPath(); g.moveTo(wx,dock-20-(i%3)*14); g.lineTo(wx+26,dock-20-(i%3)*14); g.stroke();}
+    // ship silhouette
+    g.fillStyle='#46586b'; rr(W*0.62,dock-118,220,60,8); g.fill();
+    g.fillStyle='#33424f'; g.fillRect(W*0.62+150,dock-150,34,36);
+    // dock planks
+    g.fillStyle='#a3795a'; g.fillRect(0,dock,W,H-dock);
+    g.strokeStyle='rgba(90,60,40,.4)'; g.lineWidth=2;
+    for(let i=0;i<Math.ceil(W/46);i++){g.beginPath();g.moveTo(i*46,dock);g.lineTo(i*46,H);g.stroke();}
+    // physics
+    const D=reduceMotion?0:dt; this.pt+=D;
+    if(this.phase===0){ this.v+=this.a*D; this.x+=this.v*D; if(this.x>26){this.phase=1;this.pt=0;} }
+    else if(this.pt>1.4) this.reset();
+    const cx=W*0.1+this.x*scale*0.8;
+    // crate
+    const cw=78;
+    g.fillStyle='#c98f4e'; rr(cx,dock-cw,cw,cw,6); g.fill();
+    g.strokeStyle='rgba(90,60,30,.6)'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(cx,dock-cw); g.lineTo(cx+cw,dock); g.moveTo(cx+cw,dock-cw); g.lineTo(cx,dock); g.stroke();
+    g.strokeStyle='rgba(90,60,30,.8)'; rr(cx,dock-cw,cw,cw,6); g.stroke();
+    label(this.m+' kg', cx+cw/2, dock-cw-12);
+    this._anchor=[cx+cw/2, dock-cw-48];
+    // worker pushing (leaning)
+    const px=cx-26;
+    g.save(); g.translate(px,dock); g.rotate(this.phase===0?-0.28:0);
+    person(0,0,52,t*8,'#17242e',this.phase===0,1); g.restore();
+    if(this.phase===0){
+      arrow(cx+6,dock-cw/2, cx+6+70, dock-cw/2, '#c47f1b', 5, 'F = '+this.F+' N');
+      arrow(cx+cw/2,dock-cw-34, cx+cw/2+44+this.v*3, dock-cw-34, '#1f6f6b', 3, 'v');
+    } else label('a = F/m = '+fmt(this.a,0)+' m/s² → speed grew every second', cx+cw/2, dock-cw-40);
+    birds(t,2);
+    this._live={v:this.v,x:this.x};
+  },
+  values(){const L=this._live||{v:0,x:0};
+    return [['force F', this.F+' N'],['mass m', this.m+' kg'],
+            ['accel a = F/m', fmt(this.a,1)+' m/s²'],['speed v', fmt(L.v,1)+' m/s']];}
+};
+
+/* ============================ FREE FALL — ORCHARD ============================ */
+SC.freefall = {
+  place:'Old orchard, village edge', sub:'Gravity, the original demo',
+  formula:'h = ½ g t²',
+  story:'An apple lets go from a 5 m branch. No engine, no push — just gravity adding 9.8 m/s of speed every second, all the way down. (Newton allegedly took notes.)',
+  init(){ this.reset(); },
+  reset(){ this.h0=5; this.tF=Math.sqrt(2*this.h0/9.8); this.tt=-0.8; this.done=0; },
+  draw(t,dt){
+    skyGrad('#bfe2d8','#f3f8ee');
+    sunDisc(W*0.84,H*0.13,30,'#ffd667','rgba(255,225,150,.45)');
+    driftClouds(t,3,90,0.85);
+    const ground=H*0.82, scale=(ground-H*0.18)/this.h0;
+    g.fillStyle='#8fbf6f'; g.fillRect(0,ground,W,H-ground);
+    g.fillStyle='#7cab60'; for(let i=0;i<Math.ceil(W/60);i++){g.beginPath();g.ellipse(i*60+20,ground+8,26,7,0,0,TAU);g.fill();}
+    // hills
+    g.fillStyle='#a9cf8e'; g.beginPath(); g.ellipse(W*0.2,ground,W*0.4,60,0,Math.PI,0); g.fill();
+    g.beginPath(); g.ellipse(W*0.85,ground,W*0.35,46,0,Math.PI,0); g.fill();
+    // big tree
+    const tx=W*0.32;
+    g.fillStyle='#7a5236'; rr(tx-16,ground-H*0.5,32,H*0.5,10); g.fill();
+    g.fillStyle='#4e8a4e';
+    g.beginPath();
+    g.arc(tx,ground-H*0.55,86,0,TAU); g.arc(tx-90,ground-H*0.47,62,0,TAU); g.arc(tx+92,ground-H*0.47,64,0,TAU);
+    g.fill();
+    // other apples in tree
+    g.fillStyle='#d2483e';
+    for(const [ax,ay] of [[-60,-30],[40,-50],[80,0],[-20,10],[10,-15]])
+      { g.beginPath(); g.arc(tx+ax,ground-H*0.5+ay,7,0,TAU); g.fill(); }
+    // height ruler
+    const rx=tx+150;
+    g.strokeStyle='rgba(23,36,46,.5)'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(rx,ground); g.lineTo(rx,ground-this.h0*scale); g.stroke();
+    g.font='500 11px "IBM Plex Mono"'; g.fillStyle='rgba(23,36,46,.7)'; g.textAlign='left';
+    for(let m=0;m<=this.h0;m++){ g.beginPath();g.moveTo(rx-5,ground-m*scale);g.lineTo(rx+5,ground-m*scale);g.stroke(); g.fillText(m+' m',rx+10,ground-m*scale+4); }
+    // physics
+    const D=reduceMotion?0:dt; this.tt+=D;
+    let tf=clamp(this.tt,0,this.tF);
+    let drop=0.5*9.8*tf*tf, v=9.8*tf;
+    const ay=ground-this.h0*scale+drop*scale;
+    if(this.tt>=this.tF && !this.done){this.done=1;this.doneAt=this.tt;}
+    if(this.done && this.tt-this.doneAt>2.2) this.reset();
+    this._anchor=[tx+40,(this.tt>=0? Math.min(ay,ground-8) : ground-this.h0*scale)-16];
+    // falling apple + motion trail
+    if(this.tt>=0){
+      g.fillStyle='rgba(210,72,62,.25)';
+      for(let i=1;i<=3;i++){const pt2=clamp(tf-i*0.05,0,this.tF);const dy=ground-this.h0*scale+0.5*9.8*pt2*pt2*scale;
+        g.beginPath();g.arc(tx+40,dy,8,0,TAU);g.fill();}
+      g.fillStyle='#d2483e'; g.beginPath(); g.arc(tx+40,Math.min(ay,ground-8),9,0,TAU); g.fill();
+      g.fillStyle='#3c6253'; g.fillRect(tx+39,Math.min(ay,ground-8)-13,2,6);
+      if(!this.done) arrow(tx+70,ay-10,tx+70,ay+26+v*2,'#1f6f6b',3,'v');
+      else label('thud! v = '+fmt(9.8*this.tF,1)+' m/s after '+fmt(this.tF,2)+' s', tx+40, ground-40);
+    }
+    // Newton under the tree
+    person(tx-60,ground,48,0,'#5a4a7a',false,1);
+    label('hmm…', tx-60, ground-66);
+    birds(t,2);
+    this._live={t:tf,v,d:drop};
+  },
+  values(){const L=this._live||{t:0,v:0,d:0};
+    return [['time t', fmt(L.t,2)+' s'],['fallen h', fmt(Math.min(L.d,this.h0),2)+' m'],
+            ['speed v = gt', fmt(L.v,1)+' m/s'],['g', '9.8 m/s²']];}
+};
+
+/* ============================ PROJECTILE — BEACH ============================ */
+SC.projectile = {
+  place:'Sunset Cove beach', sub:'Parabolas in the sand',
+  formula:'R = u² sin 2θ / g',
+  story:'A throw at 20 m/s, angled 45° — the sweet spot. Gravity curves the ball into a perfect parabola that lands u²sin2θ⁄g ≈ 40.8 m down the beach.',
+  init(){ this.reset(); },
+  reset(){ this.u=20; this.th=45*Math.PI/180; this.T=2*this.u*Math.sin(this.th)/9.8;
+    this.R=this.u*this.u*Math.sin(2*this.th)/9.8; this.Hm=(this.u*Math.sin(this.th))**2/(2*9.8);
+    this.tt=-0.7; this.trail=[]; },
+  draw(t,dt){
+    skyGrad('#ffd9a0','#ffeede');
+    sunDisc(W*0.78,H*0.3,42,'#ff9d5c','rgba(255,160,90,.5)');
+    const sea=H*0.55, sand=H*0.78;
+    g.fillStyle='#4f9bb5'; g.fillRect(0,sea,W,sand-sea);
+    if(!reduceMotion) for(let i=0;i<10;i++){g.strokeStyle='rgba(255,255,255,.4)';g.lineWidth=2;
+      const wx=(i*131+t*26)%W;g.beginPath();g.moveTo(wx,sea+14+(i%4)*16);g.lineTo(wx+34,sea+14+(i%4)*16);g.stroke();}
+    g.fillStyle='#ecd3a3'; g.fillRect(0,sand-14,W,H-sand+14);
+    g.fillStyle='rgba(255,255,255,.5)'; g.beginPath();
+    g.moveTo(0,sand-14); for(let x=0;x<=W;x+=30) g.lineTo(x,sand-14+Math.sin(x*0.04+t)*4); g.lineTo(W,sand-6);g.lineTo(0,sand-6);g.fill();
+    const ox=W*0.1, oy=sand+24, scale=Math.min((W*0.8)/this.R,(sand-H*0.12)/this.Hm*0.9);
+    // range ticks
+    g.fillStyle='rgba(23,36,46,.55)'; g.font='500 10px "IBM Plex Mono"'; g.textAlign='center';
+    for(let m=0;m<=Math.ceil(this.R/10)*10;m+=10){ g.fillRect(ox+m*scale,oy+6,2,8); g.fillText(m+' m',ox+m*scale,oy+26); }
+    // physics
+    const D=reduceMotion?0:dt; this.tt+=D;
+    const tf=clamp(this.tt,0,this.T);
+    const bx=this.u*Math.cos(this.th)*tf, by=this.u*Math.sin(this.th)*tf-4.9*tf*tf;
+    if(this.tt>=0 && this.tt<=this.T) this.trail.push([bx,by]);
+    if(this.tt>this.T+2.4){this.tt=-0.7;this.trail=[];}
+    this._anchor=[ox, oy-86];
+    // trajectory dots
+    g.fillStyle='rgba(196,127,27,.8)';
+    for(let i=0;i<this.trail.length;i+=3){const [px2,py2]=this.trail[i];
+      g.beginPath();g.arc(ox+px2*scale,oy-py2*scale,3,0,TAU);g.fill();}
+    // thrower
+    g.save();g.translate(ox-6,oy);g.rotate(this.tt<0.15?-0.3:0);
+    person(0,0,52,2,'#7a3b3b',false,1);g.restore();
+    label('u='+this.u+' m/s, θ=45°', ox, oy-78);
+    // ball
+    if(this.tt>=0){
+      const BX=ox+bx*scale, BY=oy-Math.max(by,0)*scale;
+      g.fillStyle='#e8a23c'; g.beginPath(); g.arc(BX,BY-6,8,0,TAU); g.fill();
+      g.strokeStyle='#a86d12'; g.lineWidth=2; g.beginPath(); g.arc(BX,BY-6,8,0.4,2.2); g.stroke();
+      if(this.tt>=this.T) label('landed! R = '+fmt(this.R,1)+' m', BX, BY-22);
+      this._anchor=[BX, BY-30];
+    }
+    // max height marker
+    g.strokeStyle='rgba(31,111,107,.5)'; g.setLineDash([5,5]); g.lineWidth=2;
+    g.beginPath(); g.moveTo(ox+this.R/2*scale, oy); g.lineTo(ox+this.R/2*scale, oy-this.Hm*scale); g.stroke(); g.setLineDash([]);
+    label('H = '+fmt(this.Hm,1)+' m', ox+this.R/2*scale, oy-this.Hm*scale-10);
+    // flag at landing point
+    g.strokeStyle='#17242e'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(ox+this.R*scale,oy); g.lineTo(ox+this.R*scale,oy-34); g.stroke();
+    g.fillStyle='#c84b4b'; g.beginPath();
+    g.moveTo(ox+this.R*scale,oy-34); g.lineTo(ox+this.R*scale+22,oy-28); g.lineTo(ox+this.R*scale,oy-22); g.fill();
+    birds(t,2);
+    this._live={t:tf,x:bx,y:Math.max(by,0)};
+  },
+  values(){const L=this._live||{t:0,x:0,y:0};
+    return [['flight time', fmt(L.t,2)+' / '+fmt(this.T,2)+' s'],['range R', fmt(this.R,1)+' m'],
+            ['max height H', fmt(this.Hm,1)+' m'],['ball height', fmt(L.y,1)+' m']];}
+};
+
+/* ============================ PENDULUM — VILLAGE PARK ============================ */
+SC.pendulum = {
+  place:'Banyan park, village square', sub:'A swing keeps perfect time',
+  formula:'T = 2π √(L ⁄ g)',
+  story:'A 2 m rope swing under the old banyan. Push it gently or hard — the round trip always takes the same 2.84 s. Only the rope\'s length (and the planet) decide the rhythm.',
+  init(){ this.L=2; this.T=TAU*Math.sqrt(this.L/9.8); this.count=0; this.lastSign=1; },
+  draw(t,dt){
+    skyGrad('#cde8d2','#f6faf0');
+    sunDisc(W*0.16,H*0.13,28,'#ffd667','rgba(255,225,150,.45)');
+    driftClouds(t,3,90,0.9);
+    const ground=H*0.84;
+    g.fillStyle='#8fbf6f'; g.fillRect(0,ground,W,H-ground);
+    g.fillStyle='#a9cf8e'; g.beginPath(); g.ellipse(W*0.8,ground,W*0.4,56,0,Math.PI,0); g.fill();
+    tree(W*0.12,ground,1.6); tree(W*0.88,ground,1.3,'#5d9a55');
+    // banyan with long branch
+    const px=W*0.5, branchY=H*0.22;
+    g.fillStyle='#6e4a30'; rr(px+110,branchY+30,40,ground-branchY-30,12); g.fill();
+    g.fillStyle='#6e4a30'; rr(px-60,branchY,260,26,12); g.fill();
+    g.fillStyle='#4e8a4e';
+    g.beginPath(); g.arc(px+130,branchY-40,100,0,TAU); g.arc(px+30,branchY-10,66,0,TAU); g.arc(px+230,branchY-6,70,0,TAU); g.fill();
+    // pendulum motion
+    const scale=(ground-branchY-90)/this.L;
+    const th0=0.42;
+    const tt=reduceMotion? 0.6 : t;
+    const th=th0*Math.cos(TAU*tt/this.T);
+    const bx=px+Math.sin(th)*this.L*scale, by=branchY+26+Math.cos(th)*this.L*scale;
+    // period counting: count completed cycles
+    const sgn=Math.sign(Math.cos(TAU*tt/this.T))||1;
+    if(sgn!==this.lastSign && sgn>0) this.count++;
+    this.lastSign=sgn;
+    // arc guide
+    g.strokeStyle='rgba(31,111,107,.35)'; g.setLineDash([4,6]); g.lineWidth=2;
+    g.beginPath(); g.arc(px,branchY+26,this.L*scale,Math.PI/2-th0,Math.PI/2+th0); g.stroke(); g.setLineDash([]);
+    // rope + swinging kid
+    g.strokeStyle='#8a6a48'; g.lineWidth=4;
+    g.beginPath(); g.moveTo(px,branchY+26); g.lineTo(bx,by); g.stroke();
+    g.fillStyle='#a3795a'; g.save(); g.translate(bx,by); g.rotate(th);
+    rr(-26,-4,52,8,4); g.fill();
+    person(0,-2,40,0,'#2f4d6e',false,1);
+    g.restore();
+    this._anchor=[bx, by-44];
+    label('L = '+this.L+' m', (px+bx)/2+36, (branchY+by)/2);
+    label('every swing: T = '+fmt(this.T,2)+' s — like clockwork', px, ground-110);
+    // parent timing with a stopwatch
+    person(px-170,ground,50,0,'#7a3b3b',false,1);
+    g.fillStyle='#fffdf6'; g.beginPath(); g.arc(px-150,ground-44,10,0,TAU); g.fill();
+    g.strokeStyle='#17242e'; g.lineWidth=2; g.beginPath(); g.arc(px-150,ground-44,10,0,TAU); g.stroke();
+    g.beginPath(); g.moveTo(px-150,ground-44);
+    g.lineTo(px-150+7*Math.cos(tt*TAU/this.T-Math.PI/2), ground-44+7*Math.sin(tt*TAU/this.T-Math.PI/2)); g.stroke();
+    birds(t,2);
+    this._live={th:th*180/Math.PI, phase:(tt%this.T)};
+  },
+  values(){const L=this._live||{th:0,phase:0};
+    return [['length L', this.L+' m'],['period T', fmt(this.T,2)+' s'],
+            ['swing timer', fmt(L.phase,2)+' s'],['angle θ', fmt(L.th,0)+'°']];}
+};
+
+/* ============================ WAVES — OPEN SEA ============================ */
+SC.wave = {
+  place:'Sunset Cove — out past the breakers', sub:'Reading the sea like a graph',
+  formula:'v = f · λ',
+  story:'Swells roll in every 2 seconds (f = 0.5 Hz), and the crests sit 12 m apart (λ). Multiply them and you know exactly how fast the sea is moving: 6 m/s. The buoy just bobs — the wave travels, the water mostly doesn\'t.',
+  init(){ this.lam=12; this.f=0.5; this.A=14; },
+  draw(t,dt){
+    skyGrad('#ffc98f','#ffe7cf');
+    sunDisc(W*0.5,H*0.34,46,'#ff9d5c','rgba(255,160,90,.55)');
+    const mid=H*0.58, scale=W/60; // 60 m visible
+    const k=TAU/this.lam, om=TAU*this.f, tt=reduceMotion?0:t;
+    const surf=x=> mid + -this.A*Math.sin(k*(x/scale)-om*tt);
+    // sea body
+    g.beginPath(); g.moveTo(0,H);
+    for(let x=0;x<=W;x+=6) g.lineTo(x,surf(x));
+    g.lineTo(W,H); g.closePath();
+    const sg=g.createLinearGradient(0,mid-20,0,H);
+    sg.addColorStop(0,'#5aa7c0'); sg.addColorStop(1,'#23566e');
+    g.fillStyle=sg; g.fill();
+    // foam line
+    g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=3;
+    g.beginPath(); for(let x=0;x<=W;x+=6){const y=surf(x); x===0?g.moveTo(x,y):g.lineTo(x,y);} g.stroke();
+    // wavelength bracket between two crests
+    const phase=(om*tt)%TAU;
+    let crest1=((Math.PI/2+phase)/k)*scale; crest1=((crest1%W)+W)%W;
+    let crest2=crest1+this.lam*scale;
+    if(crest2<W*0.95){
+      g.strokeStyle='#fffdf6'; g.lineWidth=2;
+      g.beginPath();
+      g.moveTo(crest1,mid-this.A-22); g.lineTo(crest1,mid-this.A-36);
+      g.lineTo(crest2,mid-this.A-36); g.lineTo(crest2,mid-this.A-22); g.stroke();
+      label('λ = '+this.lam+' m', (crest1+crest2)/2, mid-this.A-44, false);
+    }
+    // bobbing buoy at fixed x — water goes up/down, wave moves on
+    const bx=W*0.32, by=surf(bx);
+    g.strokeStyle='#17242e'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(bx,by-26); g.lineTo(bx,by); g.stroke();
+    g.fillStyle='#c84b4b'; g.beginPath(); g.arc(bx,by-2,11,Math.PI,0); g.fill();
+    g.fillStyle='#fffdf6'; g.beginPath(); g.arc(bx,by-30,5,0,TAU); g.fill();
+    this._anchor=[bx, by-34];
+    // small sailboat riding far crest
+    const sx=W*0.74, sy=surf(sx);
+    g.fillStyle='#a3795a'; g.beginPath(); g.moveTo(sx-26,sy-4); g.lineTo(sx+26,sy-4); g.lineTo(sx+16,sy+10); g.lineTo(sx-16,sy+10); g.fill();
+    g.strokeStyle='#17242e'; g.lineWidth=3; g.beginPath(); g.moveTo(sx,sy-4); g.lineTo(sx,sy-44); g.stroke();
+    g.fillStyle='#fffdf6'; g.beginPath(); g.moveTo(sx,sy-44); g.lineTo(sx+26,sy-14); g.lineTo(sx,sy-14); g.fill();
+    // speed arrow
+    arrow(W*0.42,mid-this.A-70,W*0.42+90,mid-this.A-70,'#fffdf6',4,'v = '+fmt(this.f*this.lam,0)+' m/s →');
+    birds(t,3);
+    this._live={y:(mid-surf(bx))};
+  },
+  values(){
+    return [['wavelength λ', this.lam+' m'],['frequency f', this.f+' Hz'],
+            ['wave speed v', fmt(this.f*this.lam,1)+' m/s'],['period 1/f', fmt(1/this.f,1)+' s']];}
+};
+
+/* ============================ BUOYANCY — HARBOR ============================ */
+SC.buoy = {
+  place:'Fisherman\'s harbor', sub:'Why 200 tonnes of steel floats',
+  formula:'F_b = ρ · V · g',
+  story:'Archimedes\' principle: the boat sinks just deep enough that the water it pushes aside weighs exactly as much as the boat. Displaced water weight up, hull weight down — perfectly balanced, so it floats.',
+  init(){},
+  draw(t,dt){
+    skyGrad('#a5cfe3','#e8f3f7');
+    sunDisc(W*0.14,H*0.12,28,'#ffd667','rgba(255,225,150,.4)');
+    driftClouds(t,3,80,0.85);
+    const water=H*0.55, tt=reduceMotion?0:t;
+    // pier on left
+    g.fillStyle='#a3795a'; g.fillRect(0,water-30,W*0.2,16);
+    g.fillStyle='#8a6248';
+    for(const px of [W*0.04,W*0.12,W*0.18]) g.fillRect(px,water-16,12,90);
+    person(W*0.1,water-30,46,0,'#2f4d6e',false,1);
+    // fishing rod
+    g.strokeStyle='#17242e'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(W*0.1+8,water-58); g.lineTo(W*0.1+70,water-86); g.stroke();
+    g.strokeStyle='rgba(23,36,46,.5)';
+    g.beginPath(); g.moveTo(W*0.1+70,water-86); g.lineTo(W*0.1+70,water+8+Math.sin(tt*2)*3); g.stroke();
+    // sea
+    const sg=g.createLinearGradient(0,water,0,H);
+    sg.addColorStop(0,'#5aa7c0'); sg.addColorStop(1,'#234f63');
+    g.fillStyle=sg; g.fillRect(0,water,W,H-water);
+    if(!reduceMotion) for(let i=0;i<12;i++){g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=2;
+      const wx=(i*113+tt*22)%W;g.beginPath();g.moveTo(wx,water+18+(i%4)*22);g.lineTo(wx+30,water+18+(i%4)*22);g.stroke();}
+    // boat bobbing
+    const bx=W*0.55, bob=Math.sin(tt*1.2)*5, rock=Math.sin(tt*1.2+0.6)*0.03;
+    g.save(); g.translate(bx,water+bob); g.rotate(rock);
+    // submerged hull part (drawn translucent below line)
+    g.fillStyle='rgba(140,70,50,.55)';
+    g.beginPath(); g.moveTo(-95,0); g.lineTo(95,0); g.lineTo(70,26); g.lineTo(-70,26); g.closePath(); g.fill();
+    // hull above
+    g.fillStyle='#b15b43';
+    g.beginPath(); g.moveTo(-100,-2); g.lineTo(100,-2); g.lineTo(92,-22); g.lineTo(-92,-22); g.closePath(); g.fill();
+    g.fillStyle='#fffdf6'; rr(-34,-52,68,30,5); g.fill();
+    g.fillStyle='#17242e'; g.fillRect(-6,-72,8,20);
+    person(28,-22,34,0,'#7a3b3b',false,-1);
+    g.restore();
+    this._anchor=[bx, water-66];
+    // force arrows (equal & opposite)
+    arrow(bx-130,water+70,bx-130,water-26,'#1f6f6b',5,'F_b (water pushes up)');
+    arrow(bx+130,water-26,bx+130,water+70,'#c47f1b',5,'W = mg (weight)');
+    label('displaced water weight  =  boat weight  →  it floats', bx, water+110, false);
+    // waterline marker on hull
+    label('waterline', bx, water-34);
+    // fish
+    if(!reduceMotion){
+      g.fillStyle='rgba(255,220,150,.8)';
+      for(let i=0;i<3;i++){const fx=(tt*40*(0.6+i*0.3)+i*250)%(W+60)-30, fy=water+120+i*40+Math.sin(tt*3+i)*6;
+        g.beginPath(); g.ellipse(fx,fy,12,5,0,0,TAU); g.fill();
+        g.beginPath(); g.moveTo(fx-12,fy); g.lineTo(fx-20,fy-6); g.lineTo(fx-20,fy+6); g.fill();}
+    }
+    birds(t,2);
+  },
+  values(){
+    return [['water density ρ', '1000 kg/m³'],['displaced V', '2.0 m³'],
+            ['buoyant F_b', fmt(1000*2*9.8/1000,1)+' kN ↑'],['boat weight', fmt(1000*2*9.8/1000,1)+' kN ↓']];}
+};
+
+/* ============================ GRAVITY / ORBIT — SPACE ============================ */
+SC.orbit = {
+  place:'150 million km above it all', sub:'The invisible string',
+  formula:'F = G m₁m₂ / r²',
+  story:'Nothing connects Earth to the Sun — yet a 3.5 × 10²² N pull keeps us on a leash 150 million km long. Earth is falling toward the Sun forever, and forever missing. That\'s an orbit.',
+  init(){ this.ang=0; },
+  draw(t,dt){
+    skyGrad('#070d1c','#101b33');
+    stars(140,t);
+    const cx=W*0.5, cy=H*0.46, R=Math.min(W,H)*0.3;
+    // sun
+    sunDisc(cx,cy,34,'#ffb347','rgba(255,170,70,.45)');
+    g.strokeStyle='rgba(255,180,80,.8)'; g.lineWidth=2;
+    for(let i=0;i<10;i++){const a=i/10*TAU+t*0.3;
+      g.beginPath(); g.moveTo(cx+Math.cos(a)*42,cy+Math.sin(a)*42); g.lineTo(cx+Math.cos(a)*(50+Math.sin(t*3+i)*4),cy+Math.sin(a)*(50+Math.sin(t*3+i)*4)); g.stroke();}
+    // orbit path
+    g.strokeStyle='rgba(255,255,255,.18)'; g.setLineDash([4,8]); g.lineWidth=2;
+    g.beginPath(); g.arc(cx,cy,R,0,TAU); g.stroke(); g.setLineDash([]);
+    // earth
+    this.ang += reduceMotion?0:dt*0.35;
+    const ex=cx+Math.cos(this.ang)*R, ey=cy+Math.sin(this.ang)*R;
+    const eg=g.createRadialGradient(ex-5,ey-5,2,ex,ey,16);
+    eg.addColorStop(0,'#7fc4ea'); eg.addColorStop(1,'#1d5d8f');
+    g.fillStyle=eg; g.beginPath(); g.arc(ex,ey,15,0,TAU); g.fill();
+    g.fillStyle='rgba(120,200,120,.85)';
+    g.beginPath(); g.arc(ex-4,ey-3,6,0,TAU); g.arc(ex+5,ey+5,4,0,TAU); g.fill();
+    // moon
+    const ma=this.ang*4;
+    g.fillStyle='#cfd4dc'; g.beginPath(); g.arc(ex+Math.cos(ma)*30,ey+Math.sin(ma)*30,4,0,TAU); g.fill();
+    this._anchor=[ex, ey-20];
+    // gravity arrow toward sun + velocity tangent
+    const ux=(cx-ex)/R, uy=(cy-ey)/R;
+    arrow(ex,ey,ex+ux*70,ey+uy*70,'#e8a23c',4,'F (gravity)');
+    arrow(ex,ey,ex-uy*60,ey+ux*60,'#6fd3c7',3,'v');
+    label('falling forever — and forever missing', cx, cy+R+44, false);
+    label('r = 1.5 × 10⁸ km', (cx+ex)/2, (cy+ey)/2 - 14, false);
+    this._live={deg:((this.ang*180/Math.PI)%360+360)%360};
+  },
+  values(){const L=this._live||{deg:0};
+    return [['pull F', '3.5 × 10²² N'],['distance r', '1 AU'],
+            ['orbit progress', fmt(L.deg,0)+'°'],['G', '6.67 × 10⁻¹¹']];}
+};
+
+/* ============================ E = mc² — DEEP SPACE ============================ */
+SC.emc2 = {
+  place:'Inside a star\'s heart', sub:'Mass is frozen energy',
+  formula:'E = m c²',
+  story:'Every second, the Sun converts about 4 million tonnes of mass directly into light. Even one gram, unlocked, equals 9 × 10¹³ joules — roughly a city\'s electricity for a day. c² is an enormous exchange rate.',
+  init(){ this.burn=0; },
+  draw(t,dt){
+    skyGrad('#0b0716','#1d1030');
+    stars(150,t);
+    const cx=W*0.5, cy=H*0.45;
+    this.burn += reduceMotion?0:dt;
+    const pul=1+Math.sin(t*2)*0.05;
+    // core
+    const cg=g.createRadialGradient(cx,cy,6,cx,cy,120*pul);
+    cg.addColorStop(0,'#fff6d8'); cg.addColorStop(0.4,'#ffc25e'); cg.addColorStop(1,'rgba(255,120,60,0)');
+    g.fillStyle=cg; g.beginPath(); g.arc(cx,cy,120*pul,0,TAU); g.fill();
+    g.fillStyle='#ffd98a'; g.beginPath(); g.arc(cx,cy,46*pul,0,TAU); g.fill();
+    this._anchor=[cx, cy-66];
+    // photons streaming out
+    if(!reduceMotion){
+      for(let i=0;i<26;i++){
+        const a=i/26*TAU + (i%2)*0.1, d=((t*120+i*53)%260)+60;
+        g.fillStyle=`rgba(255,220,140,${1-d/320})`;
+        g.beginPath(); g.arc(cx+Math.cos(a)*d, cy+Math.sin(a)*d, 3, 0, TAU); g.fill();
+      }
+    }
+    // tiny mass "m" being fed in
+    const fx=cx-220+((this.burn*60)%200);
+    g.fillStyle='#8fd3f0'; g.beginPath(); g.arc(Math.min(fx,cx-60),cy,8,0,TAU); g.fill();
+    label('m = 1 g', Math.min(fx,cx-60), cy-20, false);
+    arrow(cx-200,cy+40,cx-80,cy+40,'#6fd3c7',3,'mass in');
+    arrow(cx+80,cy-40,cx+210,cy-40,'#e8a23c',4,'energy out');
+    // energy counter
+    const E=(this.burn%6)/6*9e13;
+    label('E = m·c²  →  '+ (E/1e13).toFixed(2) +' × 10¹³ J and counting…', cx, cy+170, false, 13);
+    label('c² = 9 × 10¹⁶ — the universe\'s exchange rate', cx, cy+200, false);
+    this._live={E};
+  },
+  values(){const L=this._live||{E:0};
+    return [['mass m', '1 g (0.001 kg)'],['c', '3 × 10⁸ m/s'],
+            ['energy E', '9 × 10¹³ J'],['≈ equivalent', '21 kilotons TNT']];}
+};
+
+/* ============================ OHM'S LAW — CITY AT NIGHT ============================ */
+SC.ohm = {
+  place:'5th Ave & 42nd St — after dark', sub:'The street lamp\'s secret',
+  formula:'V = I · R',
+  story:'Night falls and the lamps wake up. A 12 V supply pushes charge through the lamp\'s 6 Ω of resistance, so exactly 2 amperes flow — and the street glows. Voltage pushes, resistance resists, current is the compromise.',
+  init(){ this.el=[]; for(let i=0;i<14;i++) this.el.push(i/14); },
+  draw(t,dt){
+    skyGrad('#0c1424','#1b2a40');
+    stars(90,t);
+    // moon
+    g.fillStyle='#e8ecf2'; g.beginPath(); g.arc(W*0.82,H*0.14,26,0,TAU); g.fill();
+    g.fillStyle='#0c1424'; g.beginPath(); g.arc(W*0.82+10,H*0.14-6,22,0,TAU); g.fill();
+    const road=H*0.8;
+    // dark skyline with lit windows
+    const cols=Math.ceil(W/100);
+    for(let i=0;i<cols;i++){
+      const bx=i*100, bh=140+((i*83)%120), by=road-40-bh;
+      g.fillStyle='#141d2b'; g.fillRect(bx,by,88,bh+40);
+      for(let r2=0;r2<Math.floor(bh/26);r2++)for(let c2=0;c2<3;c2++){
+        if(((i*5+r2*7+c2)%4)<2){ g.fillStyle='rgba(255,214,120,.85)'; g.fillRect(bx+10+c2*26, by+10+r2*26, 12, 11); }
+      }
+    }
+    g.fillStyle='#10171f'; g.fillRect(0,road-26,W,H-road+26);
+    g.fillStyle='#1c2735'; g.fillRect(0,road-40,W,14);
+    // glowing street lamp (the circuit's lamp)
+    const lx=W*0.3;
+    const glow=g.createRadialGradient(lx+30,road-150,4,lx+30,road-150,150);
+    glow.addColorStop(0,'rgba(255,222,130,.85)'); glow.addColorStop(1,'rgba(255,222,130,0)');
+    g.fillStyle=glow; g.beginPath(); g.arc(lx+30,road-150,150,0,TAU); g.fill();
+    g.strokeStyle='#36465a'; g.lineWidth=6;
+    g.beginPath(); g.moveTo(lx,road-26); g.lineTo(lx,road-150); g.lineTo(lx+30,road-150); g.stroke();
+    g.fillStyle='#fff1c0'; g.beginPath(); g.arc(lx+30,road-150,9,0,TAU); g.fill();
+    this._anchor=[lx+30, road-164];
+    // person walking through pool of light with a dog
+    const wx=lx+((reduceMotion?40:(t*36)%260)-100);
+    person(wx,road-26,44,t*7,'#cdd6e2',!reduceMotion,1);
+    g.strokeStyle='#cdd6e2'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(wx+8,road-50); g.lineTo(wx+34,road-38); g.stroke();
+    g.fillStyle='#cdd6e2';
+    g.beginPath(); g.ellipse(wx+42,road-34,10,6,0,0,TAU); g.fill();
+    g.beginPath(); g.arc(wx+52,road-38,4,0,TAU); g.fill();
+    // ---- circuit diagram panel on the right ----
+    const px=W*0.58, py=H*0.18, pw=Math.min(330,W*0.36), ph=240;
+    g.fillStyle='rgba(13,22,36,.75)'; rr(px,py,pw,ph,16); g.fill();
+    g.strokeStyle='rgba(255,255,255,.2)'; g.lineWidth=1.5; rr(px,py,pw,ph,16); g.stroke();
+    g.font='600 11px "IBM Plex Mono"'; g.fillStyle='rgba(255,255,255,.65)'; g.textAlign='left';
+    g.fillText('INSIDE THE LAMP POST', px+16, py+24);
+    const Lx=px+40, Ty=py+56, Rx=px+pw-40, By=py+ph-44;
+    g.strokeStyle='#8fa6bf'; g.lineWidth=3;
+    g.strokeRect(Lx,Ty,Rx-Lx,By-Ty);
+    // battery symbol (left side)
+    g.fillStyle='#0d1624'; g.fillRect(Lx-12,(Ty+By)/2-26,24,52);
+    g.strokeStyle='#e8a23c'; g.lineWidth=4;
+    g.beginPath(); g.moveTo(Lx-10,(Ty+By)/2-12); g.lineTo(Lx+10,(Ty+By)/2-12); g.stroke();
+    g.lineWidth=2;
+    g.beginPath(); g.moveTo(Lx-5,(Ty+By)/2+12); g.lineTo(Lx+5,(Ty+By)/2+12); g.stroke();
+    g.font='600 12px "IBM Plex Mono"'; g.fillStyle='#e8a23c'; g.textAlign='center';
+    g.fillText('12 V', Lx, (Ty+By)/2+38);
+    // lamp symbol (right side)
+    g.fillStyle='#0d1624'; g.beginPath(); g.arc(Rx,(Ty+By)/2,18,0,TAU); g.fill();
+    g.strokeStyle='#ffd98a'; g.lineWidth=3;
+    g.beginPath(); g.arc(Rx,(Ty+By)/2,16,0,TAU);
+    g.moveTo(Rx-11,(Ty+By)/2-11); g.lineTo(Rx+11,(Ty+By)/2+11);
+    g.moveTo(Rx+11,(Ty+By)/2-11); g.lineTo(Rx-11,(Ty+By)/2+11); g.stroke();
+    g.fillStyle='#ffd98a'; g.fillText('R = 6 Ω', Rx, (Ty+By)/2+42);
+    // electrons flowing around the loop
+    const per=2*((Rx-Lx)+(By-Ty));
+    for(let i=0;i<this.el.length;i++){
+      this.el[i]=(this.el[i]+(reduceMotion?0:dt*0.12))%1;
+      let s=this.el[i]*per, ex,ey;
+      if(s<Rx-Lx){ex=Lx+s;ey=Ty;}
+      else if(s<(Rx-Lx)+(By-Ty)){ex=Rx;ey=Ty+(s-(Rx-Lx));}
+      else if(s<2*(Rx-Lx)+(By-Ty)){ex=Rx-(s-(Rx-Lx)-(By-Ty));ey=By;}
+      else {ex=Lx;ey=By-(s-2*(Rx-Lx)-(By-Ty));}
+      g.fillStyle='#6fd3c7'; g.beginPath(); g.arc(ex,ey,4,0,TAU); g.fill();
+    }
+    g.fillStyle='rgba(255,255,255,.75)'; g.font='600 12px "IBM Plex Mono"'; g.textAlign='center';
+    g.fillText('I = V/R = 2 A', (Lx+Rx)/2, By+26);
+  },
+  values(){
+    return [['voltage V', '12 V'],['resistance R', '6 Ω'],
+            ['current I = V/R', '2 A'],['power P = VI', '24 W']];}
+};
+
+/* ============================ SPEED — SUBWAY ============================ */
+SC.speed = {
+  place:'34 St–Penn Station platform', sub:'The downtown express defines velocity',
+  formula:'v = d / t',
+  init(){ this.reset(); },
+  reset(){ this.v=16; this.d=90; this.x=-34; this.tc=0; this.pt=0; },
+  draw(t,dt){
+    const platY=H*0.72, scale=W/100;
+    g.fillStyle='#2c303b'; g.fillRect(0,0,W,H);
+    g.fillStyle='#3d4250';
+    for(let r2=0;r2<Math.ceil(platY/26);r2++)for(let c2=0;c2<Math.ceil(W/62)+1;c2++)
+      g.fillRect(c2*62-(r2%2?31:0), r2*26, 58, 22);
+    g.fillStyle='#15171f'; g.fillRect(0,H*0.16,W,42);
+    g.font='700 17px "IBM Plex Mono"'; g.fillStyle='#fffdf6'; g.textAlign='center';
+    g.fillText('34 ST \u2013 PENN STATION', W/2, H*0.16+27);
+    g.fillStyle='#c8362a'; g.beginPath(); g.arc(W/2-160,H*0.16+21,11,0,TAU); g.fill();
+    g.fillStyle='#fffdf6'; g.font='700 13px "IBM Plex Mono"'; g.fillText('1', W/2-160, H*0.16+26);
+    g.font='500 10px "IBM Plex Mono"'; g.fillStyle='rgba(255,253,247,.45)';
+    for(let m=0;m<=100;m+=10){ g.fillRect(m*scale-1,platY-12,2,12); g.fillText(m+' m', m*scale, platY-18); }
+    const D=reduceMotion?0:dt;
+    this.x+=this.v*D;
+    if(this.x>0&&this.x<=this.d) this.tc+=D;
+    if(this.x>this.d+60){ this.pt+=D; if(this.pt>1.6) this.reset(); }
+    const trainY=platY-8, tx0=this.x*scale;
+    for(let i2=0;i2<3;i2++){
+      const cx2=tx0-5*scale-i2*(10.4*scale);
+      g.fillStyle='#b8bfca'; rr(cx2-5*scale,trainY-66,10*scale,66,8); g.fill();
+      g.fillStyle='#1f4f8f'; g.fillRect(cx2-5*scale,trainY-24,10*scale,8);
+      g.fillStyle='#222833';
+      for(let w2=0;w2<4;w2++){ rr(cx2-4.4*scale+w2*2.3*scale, trainY-58, 1.6*scale, 18, 3); g.fill(); }
+      g.fillStyle='#2c313c'; rr(cx2-scale,trainY-40,2*scale,38,3); g.fill();
+    }
+    g.fillStyle='#ffe9a8'; g.beginPath(); g.arc(tx0-6,trainY-14,4,0,TAU); g.fill();
+    g.fillStyle='#4a4f5b'; g.fillRect(0,platY,W,H-platY);
+    g.fillStyle='#e8b73c'; g.fillRect(0,platY,W,8);
+    g.fillStyle='rgba(0,0,0,.18)'; g.fillRect(0,platY+8,W,5);
+    for(let i2=0;i2<Math.ceil(W/240);i2++){
+      g.fillStyle='#23262f'; g.fillRect(90+i2*240,0,14,platY+30);
+      g.fillStyle='#15171f'; g.fillRect(88+i2*240,platY+24,18,8);
+    }
+    person(W*0.22,H*0.95,52,0,'#cdd6e2',false,1);
+    person(W*0.52,H*0.97,56,0,'#8a9bb5',false,-1);
+    person(W*0.8,H*0.94,50,0,'#b5a08a',false,1);
+    this._anchor=[clamp(tx0-40,46,W-46), trainY-78];
+    this._live={x:clamp(this.x,0,this.d), t:this.tc};
+  },
+  values(){const L=this._live||{x:0,t:0};
+    return [['marked d', fmt(L.x,0)+' / '+this.d+' m'],
+            ['stopwatch t', fmt(L.t,1)+' s'],
+            ['v = d/t', (L.t>0.2? fmt(L.x/L.t,1):'\u2014')+' m/s'],
+            ['that is', (L.t>0.2? fmt(L.x/L.t*3.6,0):'\u2014')+' km/h']];}
+};
+
+/* ============================ LEVER — SEESAW ============================ */
+SC.lever = {
+  place:'Tompkins Square playground', sub:'Balance is just multiplication',
+  formula:'F\u2081\u00b7d\u2081 = F\u2082\u00b7d\u2082',
+  init(){ this.m1=60; this.d1=1.2; this.m2=36; this.d2=2.0; },
+  draw(t,dt){
+    skyGrad('#bfe2ee','#f2f8ee');
+    sunDisc(W*0.85,H*0.12,28,'#ffd667','rgba(255,225,150,.45)');
+    driftClouds(t,3,90,0.85);
+    const ground=H*0.8;
+    g.fillStyle='#8fbf6f'; g.fillRect(0,ground,W,H-ground);
+    tree(W*0.1,ground,1.4); tree(W*0.92,ground,1.2,'#5d9a55');
+    g.fillStyle='#ecd9a8'; g.beginPath(); g.ellipse(W/2,ground+22,Math.min(W*0.34,300),24,0,0,TAU); g.fill();
+    const px=W/2, py=ground-46, s=Math.min(W*0.42/2.3,95);
+    g.fillStyle='#c84b4b';
+    g.beginPath(); g.moveTo(px-26,ground); g.lineTo(px,py); g.lineTo(px+26,ground); g.closePath(); g.fill();
+    const th=(reduceMotion?0.06:0.10*Math.sin(t*1.1));
+    g.save(); g.translate(px,py); g.rotate(th);
+    g.fillStyle='#e8a23c'; rr(-2.3*s,-7,4.6*s,12,6); g.fill();
+    g.strokeStyle='#a86d12'; g.lineWidth=2; rr(-2.3*s,-7,4.6*s,12,6); g.stroke();
+    g.strokeStyle='#17242e'; g.lineWidth=4;
+    g.beginPath(); g.moveTo(-this.d1*s,-7); g.lineTo(-this.d1*s,-26); g.moveTo(this.d2*s,-7); g.lineTo(this.d2*s,-26); g.stroke();
+    person(-this.d1*s,-8,56,0,'#2f4d6e',false,1);
+    person(this.d2*s,-8,40,0,'#7a3b3b',false,-1);
+    g.restore();
+    const ax1=px+Math.cos(th)*(-this.d1*s), ay1=py+Math.sin(th)*(-this.d1*s);
+    const ax2=px+Math.cos(th)*( this.d2*s), ay2=py+Math.sin(th)*( this.d2*s);
+    arrow(ax1,ay1+18,ax1,ay1+18+this.m1*0.7,'#1f6f6b',4,fmt(this.m1*9.8,0)+' N');
+    arrow(ax2,ay2+18,ax2,ay2+18+this.m2*0.7,'#c47f1b',4,fmt(this.m2*9.8,0)+' N');
+    label('d\u2081 = '+this.d1+' m', (px+ax1)/2, py+46);
+    label('d\u2082 = '+this.d2+' m', (px+ax2)/2, py+46);
+    label('588 \u00d7 1.2  =  353 \u00d7 2.0  \u2192  balanced!', px, ground+56);
+    birds(t,2);
+    this._anchor=[px,py-66];
+  },
+  values(){
+    return [['adult side F\u2081\u00b7d\u2081', fmt(this.m1*9.8*this.d1,0)+' N\u00b7m'],
+            ['kid side F\u2082\u00b7d\u2082', fmt(this.m2*9.8*this.d2,0)+' N\u00b7m'],
+            ['adult', this.m1+' kg @ '+this.d1+' m'],
+            ['kid', this.m2+' kg @ '+this.d2+' m']];}
+};
+
+/* ============================ MOMENTUM — POOL HALL ============================ */
+SC.collide = {
+  place:'The Eight Ball \u2014 pool hall, Brooklyn', sub:'Momentum changes hands, never disappears',
+  formula:'p = m \u00b7 v',
+  init(){ this.reset(); },
+  reset(){ this.m=0.17; this.u=2.6; this.x1=0.35; this.x2=1.9; this.v1=this.u; this.v2=0; this.hit=0; this.pt=0; this.flash=0; },
+  draw(t,dt){
+    skyGrad('#241d18','#352a22');
+    g.fillStyle='#2e2119'; g.fillRect(0,0,W,H*0.52);
+    g.strokeStyle='rgba(120,80,50,.45)'; g.lineWidth=2;
+    for(let i2=0;i2<Math.ceil(W/90);i2++){g.beginPath();g.moveTo(i2*90,0);g.lineTo(i2*90,H*0.52);g.stroke();}
+    const neonOn = reduceMotion || Math.sin(t*2.4)>-0.85;
+    g.save();
+    if(neonOn){ g.shadowColor='#5dd3c8'; g.shadowBlur=18; }
+    g.font='700 26px "IBM Plex Mono"'; g.textAlign='center';
+    g.fillStyle= neonOn? '#5dd3c8':'rgba(93,211,200,.25)';
+    g.fillText('B I L L I A R D S', W/2, H*0.14);
+    g.restore();
+    const lampX=W/2, lampY=H*0.30;
+    g.strokeStyle='#17242e'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(lampX,0); g.lineTo(lampX,lampY-16); g.stroke();
+    g.fillStyle='#2f6e5d';
+    g.beginPath(); g.moveTo(lampX-46,lampY); g.lineTo(lampX+46,lampY); g.lineTo(lampX+28,lampY-18); g.lineTo(lampX-28,lampY-18); g.closePath(); g.fill();
+    const lg=g.createRadialGradient(lampX,lampY+10,6,lampX,lampY+10,W*0.4);
+    lg.addColorStop(0,'rgba(255,236,170,.28)'); lg.addColorStop(1,'rgba(255,236,170,0)');
+    g.fillStyle=lg; g.beginPath(); g.arc(lampX,lampY+10,W*0.4,0,TAU); g.fill();
+    const ty=H*0.66, scale=W*0.64/2.4, ox=W*0.18, r=Math.max(12,scale*0.05);
+    g.fillStyle='#5a3a22'; rr(ox-34,ty-14,2.4*scale+68,40,8); g.fill();
+    g.fillStyle='#2f7a4f'; g.fillRect(ox-20,ty-4,2.4*scale+40,18);
+    g.fillStyle='#4a2e1a'; g.fillRect(ox-26,ty+26,16,H*0.18); g.fillRect(ox+2.4*scale+10,ty+26,16,H*0.18);
+    const D=reduceMotion?0:dt;
+    this.x1+=this.v1*D; this.x2+=this.v2*D;
+    if(!this.hit && this.x2-this.x1 <= (2*r)/scale){ this.hit=1; this.v2=this.v1; this.v1=0; this.flash=0.25; }
+    if(this.flash>0) this.flash-=D;
+    if(this.x2>2.55){ this.pt+=D; if(this.pt>1.8) this.reset(); }
+    const bx1=ox+this.x1*scale, bx2=ox+this.x2*scale, by=ty-4-r;
+    g.fillStyle='#f4efe2'; g.beginPath(); g.arc(bx1,by,r,0,TAU); g.fill();
+    g.strokeStyle='rgba(23,36,46,.3)'; g.lineWidth=2;
+    g.beginPath(); g.arc(bx1,by,r*0.55,this.x1*scale/r,this.x1*scale/r+2); g.stroke();
+    g.fillStyle='#17242e'; g.beginPath(); g.arc(bx2,by,r,0,TAU); g.fill();
+    g.fillStyle='#f4efe2'; g.beginPath(); g.arc(bx2,by-2,r*0.42,0,TAU); g.fill();
+    g.fillStyle='#17242e'; g.font='700 '+Math.round(r*0.6)+'px "IBM Plex Mono"'; g.textAlign='center';
+    g.fillText('8',bx2,by+r*0.06);
+    if(this.flash>0){ g.strokeStyle='rgba(255,236,170,'+(this.flash*3).toFixed(2)+')'; g.lineWidth=3;
+      g.beginPath(); g.arc((bx1+bx2)/2,by,r*1.8,0,TAU); g.stroke(); }
+    if(this.v1>0.05) arrow(bx1,by-r-16,bx1+46,by-r-16,'#e8a23c',4,'v = '+fmt(this.v1,1)+' m/s');
+    if(this.v2>0.05) arrow(bx2,by-r-16,bx2+46,by-r-16,'#e8a23c',4,'v = '+fmt(this.v2,1)+' m/s');
+    label(this.hit? 'all the momentum moved to the 8-ball' : 'p before = m\u00b7u = '+fmt(this.m*this.u,2)+' kg\u00b7m/s', W/2, ty+72, false);
+    person(W*0.08,H*0.95,56,0,'#8a6a48',false,1);
+    g.strokeStyle='#c8a36a'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(W*0.08+10,H*0.95-60); g.lineTo(W*0.08+70,H*0.95-92); g.stroke();
+    this._anchor=[this.hit? bx2:bx1, by-r-36];
+  },
+  values(){
+    return [['ball mass m', '170 g each'],
+            ['cue speed u', fmt(this.u,1)+' m/s'],
+            ['p before', fmt(this.m*this.u,2)+' kg\u00b7m/s'],
+            ['p after', fmt(this.m*(this.v1+this.v2),2)+' kg\u00b7m/s']];}
+};
+
+/* ============================ HOOKE — FARMERS MARKET ============================ */
+SC.hooke = {
+  place:'Union Square Greenmarket', sub:'The spring scale always tells the truth',
+  formula:'F = k \u00b7 x',
+  init(){ this.k=200; this.m=1.5; },
+  draw(t,dt){
+    skyGrad('#bfe0ea','#f4f7ee');
+    sunDisc(W*0.12,H*0.12,28,'#ffd667','rgba(255,225,150,.45)');
+    driftClouds(t,3,90,0.85);
+    const ground=H*0.84;
+    g.fillStyle='#b8b3a6'; g.fillRect(0,ground,W,H-ground);
+    g.strokeStyle='rgba(120,115,100,.4)'; g.lineWidth=1.5;
+    for(let i2=0;i2<Math.ceil(W/60);i2++){g.beginPath();g.moveTo(i2*60,ground);g.lineTo(i2*60,H);g.stroke();}
+    const sx0=W*0.26, sx1=W*0.78, beamY=H*0.28;
+    g.strokeStyle='#8a6a48'; g.lineWidth=8;
+    g.beginPath(); g.moveTo(sx0,ground); g.lineTo(sx0,beamY); g.moveTo(sx1,ground); g.lineTo(sx1,beamY); g.stroke();
+    for(let i2=0;i2<6;i2++){
+      g.fillStyle= i2%2? '#c84b4b':'#fffdf6';
+      const u0=i2/6,u1=(i2+1)/6;
+      g.beginPath();
+      g.moveTo(lerp(sx0-26,sx1+26,u0),beamY); g.lineTo(lerp(sx0-26,sx1+26,u1),beamY);
+      g.lineTo(lerp(sx0-26,sx1+26,u1),beamY+18+(i2%2?6:0)); g.lineTo(lerp(sx0-26,sx1+26,u0),beamY+18+(i2%2?0:6));
+      g.closePath(); g.fill();
+    }
+    g.fillStyle='#a3795a'; rr(sx0+18,ground-62,sx1-sx0-36,14,4); g.fill();
+    g.fillStyle='#8a6248'; g.fillRect(sx0+32,ground-48,10,48); g.fillRect(sx1-42,ground-48,10,48);
+    g.fillStyle='#c98f4e'; rr(sx0+46,ground-90,70,28,4); g.fill();
+    g.fillStyle='#d2483e'; for(let i2=0;i2<5;i2++){g.beginPath();g.arc(sx0+58+i2*12,ground-90,6,0,TAU);g.fill();}
+    g.fillStyle='#e8862e'; g.beginPath(); g.ellipse(sx1-96,ground-76,18,14,0,0,TAU); g.fill();
+    g.fillStyle='#3c6253'; g.fillRect(sx1-96,ground-94,4,8);
+    const cyc=(reduceMotion?2.4:t%7);
+    const xeq=this.m*9.8/this.k;
+    const damp=Math.exp(-cyc*0.8);
+    const x = cyc<0.3 ? xeq*(cyc/0.3)*0.2 : xeq*(1-Math.cos((cyc-0.3)*3.2)*damp);
+    const pxm=Math.min(520, H*0.7);
+    const hookY=beamY+26, rest=70, springB=hookY+rest+x*pxm;
+    const hx=(sx0+sx1)/2;
+    g.strokeStyle='#5d6b78'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(hx,hookY);
+    const coils=8, seg=(rest+x*pxm-14)/coils;
+    for(let i2=0;i2<coils;i2++) g.lineTo(hx+(i2%2?9:-9), hookY+7+i2*seg+seg/2);
+    g.lineTo(hx,springB-2); g.stroke();
+    g.strokeStyle='rgba(23,36,46,.45)'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(hx+30,hookY+rest); g.lineTo(hx+30,hookY+rest+0.10*pxm); g.stroke();
+    g.font='500 10px "IBM Plex Mono"'; g.fillStyle='rgba(23,36,46,.7)'; g.textAlign='left';
+    for(let cm=0;cm<=10;cm+=2){ g.fillRect(hx+26,hookY+rest+cm*0.01*pxm,8,2); g.fillText(cm+' cm',hx+40,hookY+rest+cm*0.01*pxm+4); }
+    g.fillStyle='#6f8f5d';
+    g.beginPath(); g.moveTo(hx-16,springB); g.lineTo(hx+16,springB); g.lineTo(hx+22,springB+40); g.lineTo(hx-22,springB+40); g.closePath(); g.fill();
+    g.strokeStyle='#4e6b41'; g.lineWidth=3;
+    g.beginPath(); g.moveTo(hx-10,springB); g.quadraticCurveTo(hx,springB-14,hx+10,springB); g.stroke();
+    label(this.m+' kg of apples', hx, springB+64);
+    person(sx0+64,ground,52,0,'#7a3b3b',false,1);
+    person(sx1-76,ground,50,0,'#2f4d6e',false,-1);
+    birds(t,2);
+    this._anchor=[hx, hookY-10];
+    this._live={x};
+  },
+  values(){const L=this._live||{x:0};
+    return [['spring k', this.k+' N/m'],
+            ['weight F = mg', fmt(this.m*9.8,1)+' N'],
+            ['stretch x now', fmt(L.x*100,1)+' cm'],
+            ['settles at F/k', fmt(this.m*9.8/this.k*100,1)+' cm']];}
+};
+
+/* ============================ PYTHAGORAS — PARK FROM ABOVE ============================ */
+SC.pythag = {
+  place:'Washington Square Park (from above)', sub:'Why everyone cuts across the grass',
+  formula:'a\u00b2 + b\u00b2 = c\u00b2',
+  init(){ this.a=30; this.b=40; this.c=50; this.reset(); },
+  reset(){ this.s=0; this.pt=0; },
+  draw(t,dt){
+    skyGrad('#7fb469','#699f58');
+    g.fillStyle='rgba(255,255,255,.07)';
+    for(let i2=0;i2<70;i2++) g.fillRect(hash(i2*7)*W, hash(i2*13)*H, 3,3);
+    const m2px=Math.min((H*0.52)/this.a,(W*0.58)/this.b);
+    const Bx=W*0.18, By=H*0.8, Ax=Bx, Ay=By-this.a*m2px, Cx=Bx+this.b*m2px, Cy=By;
+    g.strokeStyle='#cfc9b8'; g.lineWidth=26; g.lineCap='round';
+    g.beginPath(); g.moveTo(Ax,Ay); g.lineTo(Bx,By); g.lineTo(Cx,Cy); g.stroke();
+    g.strokeStyle='rgba(120,115,95,.35)'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(Ax,Ay); g.lineTo(Bx,By); g.lineTo(Cx,Cy); g.stroke();
+    g.strokeStyle='#b9a16f'; g.lineWidth=16; g.setLineDash([18,10]);
+    g.beginPath(); g.moveTo(Ax,Ay); g.lineTo(Cx,Cy); g.stroke(); g.setLineDash([]);
+    g.strokeStyle='rgba(23,36,46,.55)'; g.lineWidth=3;
+    g.strokeRect(Bx+13,By-35,22,22);
+    g.fillStyle='#9fc7d9'; g.beginPath(); g.arc(W*0.74,H*0.30,32,0,TAU); g.fill();
+    g.strokeStyle='#e7e2d6'; g.lineWidth=8; g.beginPath(); g.arc(W*0.74,H*0.30,37,0,TAU); g.stroke();
+    g.fillStyle='rgba(255,255,255,.7)'; g.beginPath(); g.arc(W*0.74,H*0.30,6+Math.sin(t*3)*2,0,TAU); g.fill();
+    for(const [txx,tyy,ss] of [[W*0.56,H*0.14,1],[W*0.88,H*0.62,1.3],[W*0.08,H*0.26,1.1],[W*0.48,H*0.92,1]]){
+      g.fillStyle='#3e7a3e'; g.beginPath(); g.arc(txx,tyy,24*ss,0,TAU); g.fill();
+      g.fillStyle='#4e8a4e'; g.beginPath(); g.arc(txx-8*ss,tyy-6*ss,13*ss,0,TAU); g.fill();
+    }
+    label('a = 30 m', Bx+62, (Ay+By)/2);
+    label('b = 40 m', (Bx+Cx)/2, By+40);
+    label('c = 50 m', (Ax+Cx)/2+34, (Ay+Cy)/2-12);
+    const D=reduceMotion?0:dt, sp=6;
+    this.s+=sp*D;
+    const s1=Math.min(this.s,this.a+this.b);
+    let p1x,p1y;
+    if(s1<=this.a){ p1x=Ax; p1y=Ay+s1*m2px; } else { p1x=Bx+(s1-this.a)*m2px; p1y=By; }
+    const s2=Math.min(this.s,this.c), u2=s2/this.c;
+    const p2x=lerp(Ax,Cx,u2), p2y=lerp(Ay,Cy,u2);
+    for(const [px2,py2,col] of [[p1x,p1y,'#2f4d6e'],[p2x,p2y,'#c84b4b']]){
+      g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(px2+3,py2+3,10,7,0,0,TAU); g.fill();
+      g.fillStyle=col; g.beginPath(); g.ellipse(px2,py2,11,8,0,0,TAU); g.fill();
+      g.fillStyle='#e8c39a'; g.beginPath(); g.arc(px2,py2,5,0,TAU); g.fill();
+    }
+    if(s2>=this.c && s1<this.a+this.b) label('shortcut wins! 50 m vs 70 m', Cx-40, Cy-46);
+    if(this.s>this.a+this.b){ this.pt+=D; if(this.pt>1.8) this.reset(); }
+    this._anchor=[p2x,p2y-16];
+    this._live={s1,s2};
+  },
+  values(){const L=this._live||{s1:0,s2:0};
+    return [['legs a, b', '30 m, 40 m'],
+            ['c = \u221a(a\u00b2+b\u00b2)', '\u221a2500 = 50 m'],
+            ['sidewalk walker', fmt(L.s1,0)+' / 70 m'],
+            ['shortcut walker', fmt(L.s2,0)+' / 50 m']];}
+};
+
+/* ============================ DOPPLER — AMBULANCE ============================ */
+SC.doppler = {
+  place:'7th Avenue \u2014 siren incoming', sub:'Pitch rises, screams past, falls',
+  formula:'f\u2032 = f\u00b7v / (v \u2212 v\u209b)',
+  init(){ this.reset(); },
+  reset(){ this.f=400; this.vs=30; this.cs=343; this.x=-18; this.waves=[]; this.clk=0; this.lastE=0; },
+  draw(t,dt){
+    skyGrad('#a8d8f0','#eef7fb');
+    sunDisc(W*0.86,H*0.12,28,'#ffd667','rgba(255,225,150,.4)');
+    driftClouds(t,3,90,0.8);
+    const road=H*0.74, scale=W/120;
+    g.fillStyle='#9db8c9';
+    for(let i2=0;i2<Math.ceil(W/90);i2++) g.fillRect(i2*90, road-170-((i2*61)%70), 78, 190);
+    g.fillStyle='#cfd6d2'; g.fillRect(0,road-20,W,20);
+    g.fillStyle='#3a4350'; g.fillRect(0,road,W,H-road);
+    g.strokeStyle='#f3e9c9'; g.lineWidth=4; g.setLineDash([24,20]);
+    g.beginPath(); g.moveTo(0,road+46); g.lineTo(W,road+46); g.stroke(); g.setLineDash([]);
+    const D=reduceMotion?0:dt, cV=80;
+    this.clk+=D; this.x+=this.vs*D;
+    if(this.clk-this.lastE>0.22 && this.x<140){ this.lastE=this.clk; this.waves.push({xe:this.x, te:this.clk}); }
+    this.waves=this.waves.filter(w2=>(this.clk-w2.te)*cV<170);
+    const ay=road+34, sirenY=ay-58;
+    for(const w2 of this.waves){
+      const rM=(this.clk-w2.te)*cV;
+      g.strokeStyle='rgba(31,111,107,'+Math.max(0,0.55-rM/170*0.55).toFixed(2)+')';
+      g.lineWidth=2;
+      g.beginPath(); g.arc(w2.xe*scale, sirenY, Math.max(1,rM*scale), 0, TAU); g.stroke();
+    }
+    if(this.x>155) this.reset();
+    const axp=this.x*scale;
+    g.fillStyle='rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(axp,ay+2,56,5,0,0,TAU); g.fill();
+    g.fillStyle='#f4f1e8'; rr(axp-52,ay-46,104,40,7); g.fill();
+    g.fillStyle='#f4f1e8'; rr(axp+28,ay-58,28,18,5); g.fill();
+    g.fillStyle='#bcd8ea'; rr(axp+33,ay-55,18,12,3); g.fill();
+    g.fillStyle='#c8362a'; g.fillRect(axp-52,ay-30,104,8);
+    g.fillRect(axp-12,ay-42,8,18); g.fillRect(axp-17,ay-37,18,8);
+    const ph=Math.sin((reduceMotion?1:t)*10)>0;
+    g.fillStyle= ph? '#ff3b30':'#2a4a8a'; g.fillRect(axp-26,ay-64,16,7);
+    g.fillStyle= ph? '#2a4a8a':'#ff3b30'; g.fillRect(axp-8,ay-64,16,7);
+    for(const wx of [-32,32]){
+      g.fillStyle='#1c2430'; g.beginPath(); g.arc(axp+wx,ay-4,11,0,TAU); g.fill();
+      g.fillStyle='#aab4c2'; g.beginPath(); g.arc(axp+wx,ay-4,5,0,TAU); g.fill();
+    }
+    const lx=W*0.72;
+    person(lx,road,46,0,'#2f4d6e',false,-1);
+    const approaching = axp < lx;
+    const fH = approaching ? this.f*this.cs/(this.cs-this.vs) : this.f*this.cs/(this.cs+this.vs);
+    label(approaching? 'hears '+fmt(fH,0)+' Hz \u2014 higher!' : 'hears '+fmt(fH,0)+' Hz \u2014 lower', lx, road-64);
+    birds(t,2);
+    this._anchor=[clamp(axp,64,W-64), ay-80];
+    this._live={fH,approaching};
+  },
+  values(){const L=this._live||{fH:400,approaching:true};
+    return [['siren f', this.f+' Hz'],
+            ['ambulance v\u209b', this.vs+' m/s'],
+            ['heard now f\u2032', fmt(L.fH,0)+' Hz'],
+            ['after it passes', fmt(this.f*this.cs/(this.cs+this.vs),0)+' Hz']];}
+};
+
+/* =====================================================================
+   FORMULA MATCHING
+   ===================================================================== */
+function normalizeRaw(s){
+  return s.toLowerCase()
+    .replace(/[²]/g,'^2').replace(/[³]/g,'^3')
+    .replace(/[θΘ]/g,'theta').replace(/[λΛ]/g,'lambda')
+    .replace(/[ρ]/g,'rho').replace(/[τ]/g,'tau').replace(/[′’]/g,"'").replace(/[πΠ]/g,'pi')
+    .replace(/[√]/g,'sqrt').replace(/½/g,'1/2')
+    .replace(/[−–—]/g,'-').replace(/[×·∙*]/g,'')
+    .replace(/[₀₁₂]/g, m=>({'₀':'0','₁':'1','₂':'2'}[m]))
+    .replace(/Δ|δ/g,'d');
+}
+function matchScene(input){
+  const raw=normalizeRaw(input);
+  const c=raw.replace(/\s+/g,'').replace(/[()]/g,'');
+  const has=(...ks)=>ks.some(k=>raw.includes(k));
+  const eq =(...ks)=>ks.some(k=>c.includes(k));
+
+  if(eq('e=mc^2','e=mc2','e=mc') || has('mass-energy','mass energy','relativity','einstein')) return 'emc2';
+  if(eq('2pisqrtl/g','t=2pisqrt','2pisqrt') || has('pendulum','simple harmonic','shm','swing')) return 'pendulum';
+  if(eq('gm1m2/r^2','gm1m2','gmm/r','f=gm') || has('gravitation','orbit','kepler','planets','satellite')) return 'orbit';
+  if(eq('v=ir','i=v/r','r=v/i') || has('ohm','circuit','resistance')) return 'ohm';
+  if(has('doppler','siren','ambulance','redshift') || eq("f'=fv","f'=f")) return 'doppler';
+  if(eq('v=flambda','c=flambda','v=lambdaf') || has('wavelength','wave speed','frequency of a wave','wave equation','sound wave','waves')) return 'wave';
+  if(has('archimedes','buoyan','float','displaced') || eq('fb=rhovg','f=rhovg','rhovg','rhogv')) return 'buoy';
+  if(has('hooke','spring','elastic') || eq('f=kx','f=-kx')) return 'hooke';
+  if(has('pythagor','hypotenuse') || eq('a^2+b^2','c^2=a^2','c=sqrta^2+b^2')) return 'pythag';
+  if(has('torque','lever','seesaw','moment of force','fulcrum') || eq('tau=fd','f1d1=f2d2','m1d1=m2d2','tau=rf')) return 'lever';
+  if(has('momentum','collision','collide','impulse','cradle','billiard') || eq('p=mv','j=ft','m1u1+m2u2')) return 'collide';
+  if(has('projectile','trajectory','range of') || eq('sin2theta','u^2sin','v^2sin','rsintheta')) return 'projectile';
+  if(has('free fall','freefall','falling','drop','apple') || eq('h=1/2gt^2','s=1/2gt^2','d=1/2gt^2','h=gt^2/2','v=gt','v^2=2gh','v^2=u^2+2gh','v^2=u^2+2gs')) return 'freefall';
+  if(eq('f=ma','a=f/m','m=f/a') || has('second law','newton')) return 'force';
+  if(eq('v=u+at','a=v-u/t','a=u/t','u=v-at','t=v-u/a','s=ut+1/2at^2','v^2=u^2+2as','ke=1/2mv^2','e=1/2mv^2')
+     || has('brake','braking','stopping distance','decelerat','accelerat','kinetic energy','equation of motion','suvat')) return 'brake';
+  if(eq('v=d/t','v=s/t','s=vt','d=vt','speed=d/t','x=vt') || has('average speed','how fast','velocity','speed','distance over time')) return 'speed';
+  return null;
+}
+async function classifyWithClaude(input){
+  const ids='brake (acceleration/deceleration/kinematics/kinetic energy), force (F=ma, Newton 2nd law), freefall (gravity drop, h=½gt²), projectile (projectile motion, range), pendulum (T=2π√(L/g), oscillation), wave (v=fλ, waves/sound), buoy (Archimedes, buoyancy, floating), orbit (universal gravitation, orbits), emc2 (E=mc², mass-energy), ohm (V=IR, circuits), speed (v=d/t, average speed), lever (torque, F·d, seesaw/lever balance), collide (momentum p=mv, collisions, impulse), hooke (F=kx, springs, elasticity), pythag (Pythagorean theorem a²+b²=c²), doppler (Doppler effect, sirens, frequency shift)';
+  try{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:1000,
+        messages:[{role:'user',content:
+`Classify this physics/math input into exactly one scenario id from this list, or "none" if it truly fits none: ${ids}.
+Input: "${input}"
+Respond with ONLY the id (one word, lowercase). No punctuation, no explanation.`}]})});
+    const d=await r.json();
+    const txt=(d.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('').trim().toLowerCase();
+    return SC[txt]? txt : null;
+  }catch(e){ return null; }
+}
+
+/* =====================================================================
+   UI WIRING
+   ===================================================================== */
+const $=id=>document.getElementById(id);
+const badge={eye:$('bEye'),place:$('bPlace'),sub:$('bSub')};
+const backBtn=$('backBtn');
+const flash=$('flash'), fPlace=$('fPlace');
+const pill=$('pill'), inp=$('inp'), goBtn=$('go'), msg=$('msg'), hint=$('hint');
+
+function setScene(id){
+  scene=SC[id]; sceneT=0;
+  scene.init && scene.init();
+  badge.eye.textContent = scene.home? 'You are in' : 'You traveled to';
+  badge.place.textContent = scene.place;
+  badge.sub.textContent = scene.sub||'';
+  if(scene.home){ backBtn.classList.remove('show'); hint.style.display=''; }
+  else{ backBtn.classList.add('show'); hint.style.display='none'; }
+}
+function travelTo(id){
+  if(reduceMotion){ setScene(id); return; }
+  fPlace.textContent=SC[id].place;
+  $('fEye').textContent = SC[id].home? 'Heading home to' : 'Traveling to';
+  flash.classList.add('on');
+  setTimeout(()=>{ setScene(id); setTimeout(()=>flash.classList.remove('on'),250); },750);
+}
+async function goFormula(){
+  const q=inp.value.trim();
+  if(!q) return;
+  msg.textContent='';
+  try{
+    let id=matchScene(q);
+    if(!id){
+      goBtn.disabled=true; goBtn.textContent='Reading…';
+      msg.textContent='Hmm, checking the map for that one…';
+      id=await classifyWithClaude(q);
+      goBtn.disabled=false; goBtn.textContent='Show me';
+    }
+    if(id){ msg.textContent=''; inp.value=''; inp.blur(); travelTo(id); }
+    else{
+      pill.classList.remove('shake'); void pill.offsetWidth; pill.classList.add('shake');
+      msg.textContent='That spot is not on the map yet — try v = u + at, F = ma, T = 2π√(L/g), v = fλ, V = IR, E = mc²…';
+    }
+  }catch(err){
+    goBtn.disabled=false; goBtn.textContent='Show me';
+    msg.textContent='Something hiccuped — '+(err&&err.message||err);
+  }
+}
+goBtn.addEventListener('click', goFormula);
+inp.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); goFormula(); } });
+document.querySelectorAll('#hint .chip').forEach(ch=>
+  ch.addEventListener('click',()=>{ inp.value=ch.dataset.f; goFormula(); }));
+addEventListener('error', e=>{ try{ msg.textContent='Error: '+e.message; }catch(_){} });
+backBtn.addEventListener('click',()=>travelTo('city'));
+
+
+/* =====================================================================
+   MAIN LOOP
+   ===================================================================== */
+function drawBubble(ax,ay,formula,vals){
+  const small = W<560;
+  const lines=[formula].concat(vals.slice(0, small?2:3).map(([k,v])=>k+': '+v));
+  const f1=small?12.5:14, f2=small?10.5:11.5, lh=small?16:18, pad=small?10:12;
+  g.font='700 '+f1+'px "IBM Plex Mono"';
+  let w=g.measureText(lines[0]).width;
+  g.font='600 '+f2+'px "IBM Plex Mono"';
+  for(let i=1;i<lines.length;i++) w=Math.max(w,g.measureText(lines[i]).width);
+  const bw=Math.min(w+pad*2, W-16), bh=12+f1+(lines.length-1)*lh+10;
+  const bx=clamp(ax-bw/2, 8, W-bw-8);
+  let by=ay-46-bh, below=false;
+  if(by<54){ by=ay+30; below=true; }
+  const tx=clamp(ax, bx+20, bx+bw-20);
+  g.save();
+  g.shadowColor='rgba(10,20,35,.35)'; g.shadowBlur=14; g.shadowOffsetY=4;
+  g.fillStyle='rgba(255,253,247,.96)';
+  rr(bx,by,bw,bh,12); g.fill();
+  g.restore();
+  g.fillStyle='rgba(255,253,247,.96)';
+  g.beginPath();
+  if(below){ g.moveTo(tx-9,by+1); g.lineTo(tx+9,by+1); g.lineTo(ax,Math.max(ay,by-14)); }
+  else{ g.moveTo(tx-9,by+bh-1); g.lineTo(tx+9,by+bh-1); g.lineTo(ax,Math.min(ay,by+bh+14)); }
+  g.closePath(); g.fill();
+  g.strokeStyle='rgba(23,36,46,.25)'; g.lineWidth=1.5; rr(bx,by,bw,bh,12); g.stroke();
+  g.textAlign='left';
+  g.fillStyle='#17242e'; g.font='700 '+f1+'px "IBM Plex Mono"';
+  g.fillText(lines[0], bx+pad, by+10+f1);
+  g.fillStyle='#1f6f6b'; g.font='600 '+f2+'px "IBM Plex Mono"';
+  for(let i=1;i<lines.length;i++) g.fillText(lines[i], bx+pad, by+10+f1+i*lh);
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,0.05); last=now;
+  sceneT+= reduceMotion? 0.016: dt;
+  g.clearRect(0,0,W,H);
+  scene.draw(sceneT,dt);
+  if(!scene.home && scene._anchor)
+    drawBubble(scene._anchor[0], scene._anchor[1], scene.formula, scene.values? scene.values():[]);
+  requestAnimationFrame(frame);
+}
+setScene('city');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
